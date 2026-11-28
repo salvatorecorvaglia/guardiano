@@ -7,6 +7,19 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [1.3.2] - 2026-11-29
+
+### Changed
+
+- Publish the CI-verified backend, frontend, and PostgreSQL images to Docker Hub
+  under versioned tags, replacing GitHub Container Registry publication.
+  GitHub releases now include `production-images.tar.gz`, its SHA-256 checksum,
+  and `production-images.env` with the published image digests.
+- Update pnpm to `12.23.0`, TanStack Query to `5.108.4`, Lucide to `1.78.0`, and
+  Autoprefixer to `10.7.0`. Refresh the frontend lockfile and pnpm release-age exceptions.
+- Raise the HTTPX minimum to `0.29.0` and refresh the Python lockfile.
+- Update `docker/login-action` to `4.8.0` in the release workflow.
+
 ## [1.3.1] - 2026-11-23
 
 ### Changed
