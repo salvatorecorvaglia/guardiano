@@ -7,6 +7,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Changed
+
+- Update Lucide to `1.85.0` and Recharts to `3.11.3`.
+- Refresh the Python lockfile, including AnyIO `4.16.0`, Starlette `1.10.0`, and Uvicorn `0.55.0`.
+
 ## [1.3.2] - 2026-11-29
 
 ### Changed
