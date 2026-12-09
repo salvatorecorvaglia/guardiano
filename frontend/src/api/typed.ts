@@ -77,8 +77,8 @@ function encodeForm(values: object): FormData {
 /** Exports use the same generated path and query contracts as JSON requests. */
 export function download<P extends PathFor<"get">>(path: P, options:
   (Params<Operation<P, "get">, "path"> extends never ? { params?: never } : { params: Params<Operation<P, "get">, "path"> })
-  & QueryOptions<Operation<P, "get">>, filename: string) {
+  & QueryOptions<Operation<P, "get">>, filename: string, streamToDisk = false) {
   const params = options.params as Record<string, string | number> | undefined;
   const resolved = path.replace(/\{([^}]+)\}/g, (_, key: string) => encodeURIComponent(String(params?.[key])));
-  return downloadFile(resolved.slice("/api/v1".length), options.query ?? {}, filename);
+  return downloadFile(resolved.slice("/api/v1".length), options.query ?? {}, filename, streamToDisk);
 }

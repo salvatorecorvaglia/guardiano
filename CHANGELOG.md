@@ -7,10 +7,54 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+
+- Add trigram indexes for asset names, component names, and package URLs to speed
+  up substring searches.
+- Add separate metrics for overdue runnable jobs and long-running jobs.
+- Add search and upload contention benchmarks, dashboard request measurements,
+  and concurrent session and team membership regression tests.
+
 ### Changed
 
 - Update Lucide to `1.85.0` and Recharts to `3.11.3`.
 - Refresh the Python lockfile, including AnyIO `4.16.0`, Starlette `1.10.0`, and Uvicorn `0.55.0`.
+- Synchronize the hash-locked Python requirements exports and check them before
+  installing dependencies in CI.
+- Bind the local Compose web port to loopback by default.
+- Rehearse upgrades with the target backend image on an isolated backup and
+  verify migrations, readiness, credential decryption, and inventory access
+  before migrating the live database.
+- Reject contended scan uploads before reading the full report into application
+  memory. The bundled GitHub and GitLab integrations retry explicit
+  `ingest_busy` responses with bounded backoff.
+- Show scan counts and gate outcomes by default in bundled CI integrations.
+  Detailed output is opt-in. The GitLab template no longer publishes the raw
+  scan response as an artifact.
+- Load chart code only on routes that use it and stream findings exports to
+  disk where the browser supports a save-file picker.
+
+### Fixed
+
+- Serialize session revocation and team membership replacements. Team edits save
+  metadata and membership atomically, and sign-out revokes access tokens tied
+  to the current session family. Previously issued access tokens retain their
+  existing expiration behavior.
+- Reject preview scans as explicit comparison baselines. Keep scan details and
+  findings available when a comparison request fails.
+- Support Unicode filenames for SBOM and VEX downloads, align validation for
+  newly created asset names, and skip default assignment when the assignee
+  cannot access the asset.
+- Show failed sign-out with a retry path and improve keyboard focus in dialogs,
+  mobile navigation, and the scan file picker.
+- Batch stale-finding updates and limit VEX import locks to candidate findings.
+
+### Security
+
+- Encrypt queued password-reset tokens, redact them from administrator job
+  responses, and remove them after completion or when they become unusable.
+  The upgrade invalidates outstanding legacy reset links and clears plaintext
+  reset messages from stored jobs. Upgrade the backend and worker together.
 
 ## [1.3.2] - 2026-11-29
 

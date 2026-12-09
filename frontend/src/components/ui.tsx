@@ -2,6 +2,7 @@ import clsx from "clsx";
 import { AlertTriangle, ArrowLeft, ChevronLeft, ChevronRight, Loader2, X } from "lucide-react";
 import { type ReactNode, useEffect, useRef } from "react";
 import { Link } from "react-router-dom";
+import { manageDialogFocus } from "../lib/dialogFocus";
 import type { Severity, Status } from "../api/types";
 import { fmtNum, SEVERITY_LABEL, STATUS_LABEL, sevColor } from "../lib/format";
 
@@ -119,7 +120,6 @@ export function StatTile({
   );
 }
 
-const FOCUSABLE = 'a[href], button:not([disabled]), input:not([disabled]):not([type="hidden"]), select:not([disabled]), textarea:not([disabled]), [tabindex]:not([tabindex="-1"])';
 const FIELDS = 'input:not([disabled]):not([type="hidden"]):not(.sr-only), select:not([disabled]), textarea:not([disabled])';
 
 export function Modal({
@@ -147,32 +147,8 @@ export function Modal({
   });
 
   useEffect(() => {
-    if (!open) return;
-    const opener = document.activeElement instanceof HTMLElement ? document.activeElement : null;
-    const onKey = (e: KeyboardEvent) => {
-      if (e.key === "Escape") {
-        onCloseRef.current();
-      } else if (e.key === "Tab" && ref.current) {
-        // Keep keyboard focus inside the dialog.
-        const nodes = Array.from(ref.current.querySelectorAll<HTMLElement>(FOCUSABLE));
-        if (!nodes.length) return;
-        const first = nodes[0];
-        const last = nodes[nodes.length - 1];
-        if (e.shiftKey && document.activeElement === first) {
-          e.preventDefault();
-          last.focus();
-        } else if (!e.shiftKey && document.activeElement === last) {
-          e.preventDefault();
-          first.focus();
-        }
-      }
-    };
-    document.addEventListener("keydown", onKey);
-    (bodyRef.current?.querySelector<HTMLElement>(FIELDS) ?? ref.current?.querySelector<HTMLElement>(FOCUSABLE))?.focus();
-    return () => {
-      document.removeEventListener("keydown", onKey);
-      if (opener?.isConnected) opener.focus();
-    };
+    if (!open || !ref.current) return;
+    return manageDialogFocus(ref.current, () => onCloseRef.current(), bodyRef.current?.querySelector(FIELDS));
   }, [open]);
 
   if (!open) return null;

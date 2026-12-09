@@ -3,8 +3,10 @@
 import hashlib
 import logging
 import time
+from collections.abc import Callable
 from datetime import datetime
 
+from pydantic import ValidationError
 from sqlalchemy import String, any_, cast, func, or_, select
 from sqlalchemy.dialects.postgresql import ARRAY
 from sqlalchemy.dialects.postgresql import insert as pg_insert
@@ -14,9 +16,10 @@ from app.core.config import settings
 from app.models import Asset, Finding, Scan, User
 from app.models.base import utcnow
 from app.parsers.base import NormalizedFinding
+from app.schemas.asset import AssetCreate
 from app.services import metrics
 from app.services.asset_names import NameConflict, lock_name, matches
-from app.services.errors import Busy, NotFound
+from app.services.errors import IngestBusy, NotFound, ValidationFailed
 from app.services.scan_context import ScanContext
 from app.services.scan_persistence import persist_scan
 from app.services.scan_preview import preview_scan
@@ -83,7 +86,7 @@ def lock_report_findings(
             pass
 
 
-def get_or_create_asset(db: Session, name: str, scope: Scope) -> Asset:
+def get_or_create_asset(db: Session, name: str, scope: Scope, *, wait: bool = True) -> Asset:
     """Case-insensitive lookup; creation is race-safe, including between different casings.
 
     ``scope`` is required, not defaulted: naming an asset must not be a way around the check the
@@ -92,15 +95,17 @@ def get_or_create_asset(db: Session, name: str, scope: Scope) -> Asset:
     """
     name = name.strip()
     if not name:
-        from app.services.errors import ValidationFailed
-
         raise ValidationFailed("Asset name cannot be blank")
-    lock_name(db, name)
+    lock_name(db, name, wait=wait)
     found = matches(db, name)
     if len(found) > 1:
         raise NameConflict("Asset name is ambiguous; use asset_id and resolve the legacy name collision")
     asset = found[0] if found else None
     if asset is None:
+        try:
+            AssetCreate(name=name)
+        except ValidationError as exc:
+            raise ValidationFailed("Invalid asset name") from exc
         now = utcnow()
         db.execute(
             pg_insert(Asset)
@@ -162,16 +167,23 @@ def match_by_fingerprint(
     return moved
 
 
-def ingest_report(db: Session, raw: bytes, asset: Asset, user: User | None, opts: IngestOptions) -> Scan:
+def ingest_report(
+    db: Session, raw: bytes | Callable[[], bytes], asset: Asset, user: User | None, opts: IngestOptions
+) -> Scan:
     """Parse, deduplicate and store one report. Timed in one place, for both the preview and full paths."""
     started = time.perf_counter()
+    if callable(raw):
+        if not db.scalar(select(func.pg_try_advisory_xact_lock(_LOCK_NAMESPACE, asset.id))):
+            raise IngestBusy("A scan for this asset is already being ingested; retry shortly")
+    else:
+        db.execute(select(func.pg_advisory_xact_lock(_LOCK_NAMESPACE, asset.id)))
     # Shared by API processes and CLI callers, released on transaction completion or disconnect.
     for slot in range(settings.max_concurrent_ingests):
         if db.scalar(select(func.pg_try_advisory_xact_lock(0x6769, slot))):
             break
     else:
-        raise Busy("Scan ingestion is busy; retry the upload shortly")
-    scan = _ingest_report(db, raw, asset, user, opts)
+        raise IngestBusy("Scan ingestion is busy; retry the upload shortly")
+    scan = _ingest_report(db, raw() if callable(raw) else raw, asset, user, opts)
     if settings.metrics_enabled:
         metrics.record_ingest(
             scan.format or "unknown",
@@ -188,9 +200,6 @@ def _ingest_report(db: Session, raw: bytes, asset: Asset, user: User | None, opt
     report, scan_type = prepared.report, prepared.scan_type
     tool_name = prepared.findings.tool_name
     batch = prepared.findings.by_key
-    # Serialise ingestion per asset: concurrent uploads would otherwise race on new dedup keys.
-    db.execute(select(func.pg_advisory_xact_lock(_LOCK_NAMESPACE, asset.id)))
-
     preview = is_preview(asset, opts)
     scan = Scan(
         asset_id=asset.id,

@@ -230,7 +230,9 @@ def test_rule_api(client, auth, db, asset):
     assert client.delete(f"/api/v1/triage-rules/{rid}", headers=auth["analyst"]).status_code == 403
     assert client.delete(f"/api/v1/triage-rules/{rid}", headers=auth["manager"]).status_code == 204
     actions = [
-        e.action for e in db.scalars(select(AuditLog).where(AuditLog.action.startswith("triage_rule.")))
+        e.action for e in db.scalars(
+        select(AuditLog).where(AuditLog.action.startswith("triage_rule.")).order_by(AuditLog.id)
+    )
     ]
     assert actions == ["triage_rule.create", "triage_rule.update", "triage_rule.delete"]
 

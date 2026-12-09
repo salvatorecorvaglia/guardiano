@@ -264,7 +264,7 @@ def test_a_secret_that_cannot_be_decrypted_is_reported_not_crashed_on(db, asset)
 
 def test_failed_delivery_is_retried_then_recorded(db, asset):
     h = hook(db)
-    RESPONSES.extend([(500, None), (0, "ConnectError: refused"), (200, None)])
+    RESPONSES.extend([(500, None), (0, "ReadTimeout: response lost"), (200, None)])
     ingest_report(db, native(finding()), asset, None, IngestOptions())
 
     jobs.Worker(poll_interval=0).run(burst=True)
@@ -275,7 +275,7 @@ def test_failed_delivery_is_retried_then_recorded(db, asset):
     job = db.scalars(select(jobs.Job).where(jobs.Job.kind == events.DELIVER_JOB)).one()
     assert job.status == "queued" and "HTTP 500" in job.last_error  # retried with backoff
 
-    # Second attempt: connection error. Third: success.
+    # A missing response leaves delivery uncertain. Retries keep the receiver deduplication ID.
     for _ in range(2):
         job.run_after = utcnow() - timedelta(seconds=1)
         db.commit()
@@ -285,6 +285,7 @@ def test_failed_delivery_is_retried_then_recorded(db, asset):
     assert (delivery.status_code, delivery.attempts) == (200, 3)
     assert delivery.delivered_at is not None and delivery.error is None
     assert db.get(Webhook, h.id).last_error is None
+    assert [headers["X-Guardiano-Delivery"] for _, _, headers in SENT] == [str(delivery.id)] * 3
 
 
 def test_slack_and_teams_bodies(db, asset, monkeypatch):
@@ -430,7 +431,9 @@ def test_webhook_api(client, auth, db):
     assert page["total"] == 1 and page["items"][0]["status_code"] == 200
 
     assert client.delete(f"/api/v1/webhooks/{wid}", headers=auth["admin"]).status_code == 204
-    actions = [e.action for e in db.scalars(select(AuditLog).where(AuditLog.action.startswith("webhook.")))]
+    actions = [e.action for e in db.scalars(
+        select(AuditLog).where(AuditLog.action.startswith("webhook.")).order_by(AuditLog.id)
+    )]
     assert actions == ["webhook.create", "webhook.update", "webhook.delete"]
     # The audit log records the host, never the full URL (Slack and Teams URLs are secrets).
     entry = db.scalar(select(AuditLog).where(AuditLog.action == "webhook.create"))

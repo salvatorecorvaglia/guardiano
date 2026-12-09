@@ -37,7 +37,11 @@ def test_nothing_is_deleted_until_a_rule_is_configured(db, asset):
     db.add(AuditLog(action="user.create", created_at=utcnow() - timedelta(days=OLD)))
     db.commit()
 
-    assert retention.run(db) == {"scans": 0, "webhook_deliveries": 0, "audit_log": 0, "revoked_tokens": 0,
+    assert retention.run(db) == {
+        "scans": 0,
+        "webhook_deliveries": 0,
+        "audit_log": 0,
+        "revoked_tokens": 0,
         "password_resets": 0,
     }
     assert db.get(Scan, old.id) is not None
@@ -177,7 +181,11 @@ def test_the_sweep_applies_every_configured_rule(db, asset, monkeypatch):
     db.add(AuditLog(action="user.create", created_at=utcnow() - timedelta(days=OLD)))
     db.commit()
 
-    assert retention.run(db) == {"scans": 1, "webhook_deliveries": 1, "audit_log": 1, "revoked_tokens": 0,
+    assert retention.run(db) == {
+        "scans": 1,
+        "webhook_deliveries": 1,
+        "audit_log": 1,
+        "revoked_tokens": 0,
         "password_resets": 0,
     }
     db.commit()
@@ -198,3 +206,40 @@ def test_the_daily_task_runs_the_sweep(db, asset, monkeypatch):
 
     db.expire_all()
     assert len(db.scalars(select(Scan)).all()) == 1, "the periodic task pruned the old scan"
+
+
+def test_reset_job_pruning_scrubs_consumed_tokens_and_keeps_usable_ones(db, users):
+    from app.models import PasswordReset
+    from app.services.jobs import enqueue
+
+    now = utcnow()
+    records = [
+        PasswordReset(
+            user_id=users["viewer"].id,
+            token_hash=character * 64,
+            expires_at=now + timedelta(hours=1),
+            used_at=used_at,
+        )
+        for character, used_at in (("a", now), ("b", None))
+    ]
+    db.add_all(records)
+    db.flush()
+    pending = [
+        enqueue(
+            db,
+            "email.send",
+            {
+                "kind": "password_reset",
+                "reset_id": record.id,
+                "encrypted_token": "fixture",
+            },
+        )
+        for record in records
+    ]
+    db.commit()
+
+    assert retention.prune_password_resets(db, now) == 0
+    for job in pending:
+        db.refresh(job)
+    assert pending[0].payload == {"kind": "password_reset"}
+    assert pending[1].payload["encrypted_token"] == "fixture"

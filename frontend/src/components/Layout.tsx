@@ -3,6 +3,7 @@ import { Boxes, Bug, FileText, LayoutDashboard, LogOut, Menu, Monitor, Moon, Pac
 import { Suspense, useEffect, useRef, useState } from "react";
 import { NavLink, Outlet, useLocation } from "react-router-dom";
 import { useAuth } from "../auth/AuthContext";
+import { manageDialogFocus } from "../lib/dialogFocus";
 import ErrorBoundary from "./ErrorBoundary";
 import NotificationBell from "./NotificationBell";
 import SearchPalette from "./SearchPalette";
@@ -47,6 +48,8 @@ const NAV = [
 export default function Layout() {
   const { user, logout, can } = useAuth();
   const [theme, setTheme] = useTheme();
+  const [logoutPending, setLogoutPending] = useState(false);
+  const [logoutFailed, setLogoutFailed] = useState(false);
   const [menuOpen, setMenuOpen] = useState(false);
   const [uploadOpen, setUploadOpen] = useState(false);
   const location = useLocation();
@@ -65,29 +68,17 @@ export default function Layout() {
     return () => desktop.removeEventListener("change", closeOnDesktop);
   }, []);
   useEffect(() => {
-    if (!menuOpen) return;
-    const previous = document.activeElement as HTMLElement | null;
+    const drawer = drawerRef.current;
+    if (!menuOpen || !drawer) return;
     const content = contentRef.current;
     const desktop = document.querySelector<HTMLElement>("aside.hidden");
     if (content) content.inert = true;
     if (desktop) desktop.inert = true;
-    const focusable = () => [...(drawerRef.current?.querySelectorAll<HTMLElement>("a[href], button:not([disabled])") ?? [])].filter((el) => el.getClientRects().length > 0);
-    focusable()[0]?.focus();
-    const onKey = (e: KeyboardEvent) => {
-      if (e.key === "Escape") { e.preventDefault(); setMenuOpen(false); }
-      if (e.key === "Tab") {
-        const nodes = focusable();
-        const first = nodes[0], last = nodes.at(-1);
-        if (e.shiftKey && document.activeElement === first) { e.preventDefault(); last?.focus(); }
-        else if (!e.shiftKey && document.activeElement === last) { e.preventDefault(); first?.focus(); }
-      }
-    };
-    document.addEventListener("keydown", onKey);
+    const releaseFocus = manageDialogFocus(drawer, () => setMenuOpen(false));
     return () => {
-      document.removeEventListener("keydown", onKey);
       if (content) content.inert = false;
       if (desktop) desktop.inert = false;
-      previous?.focus();
+      releaseFocus();
     };
   }, [menuOpen]);
 
@@ -99,6 +90,18 @@ export default function Layout() {
 
   const nextTheme: Record<Theme, Theme> = { system: "light", light: "dark", dark: "system" };
   const ThemeIcon = theme === "light" ? Sun : theme === "dark" ? Moon : Monitor;
+
+  async function signOut() {
+    setLogoutPending(true);
+    setLogoutFailed(false);
+    try {
+      await logout();
+    } catch {
+      setLogoutFailed(true);
+    } finally {
+      setLogoutPending(false);
+    }
+  }
 
   const sidebar = (
     <nav className="flex h-full flex-col gap-1 p-3">
@@ -149,10 +152,11 @@ export default function Layout() {
             <ThemeIcon className="h-4 w-4" />
             <span className="capitalize">{theme}</span>
           </button>
-          <button className="btn-ghost" onClick={logout} title="Sign out" aria-label="Sign out">
+          <button className="btn-ghost" disabled={logoutPending} onClick={() => void signOut()} title="Sign out" aria-label="Sign out">
             <LogOut className="h-4 w-4" />
           </button>
         </div>
+        {logoutFailed && <p role="alert" className="px-2.5 text-xs text-danger">Sign-out could not be confirmed. Try again.</p>}
       </div>
     </nav>
   );

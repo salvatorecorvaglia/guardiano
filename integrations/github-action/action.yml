@@ -40,6 +40,10 @@ inputs:
     description: Force preview mode, which evaluates the report without changing the inventory
     required: false
     default: "false"
+  show-details:
+    description: Include finding titles and gate messages in the CI summary and logs
+    required: false
+    default: "false"
   fail-on-gate:
     description: Fail this step when the quality gate fails
     required: false
@@ -73,9 +77,12 @@ runs:
         CLOSE_MISSING: ${{ inputs.close-missing }}
         PREVIEW: ${{ inputs.preview }}
         EVENT_NAME: ${{ github.event_name }}
+        SHOW_DETAILS: ${{ inputs.show-details }}
         FAIL_ON_GATE: ${{ inputs.fail-on-gate }}
       run: |
         set -euo pipefail
+        response=$(mktemp)
+        trap 'rm -f "$response"' EXIT
         [ -f "$REPORT" ] || { echo "::error::Report not found: $REPORT"; exit 1; }
 
         # Note: "[ -n "$X" ] && args+=(...)" would abort the step under "set -e" whenever X is empty.
@@ -86,18 +93,27 @@ runs:
         if [ -n "$SCAN_TYPE" ]; then args+=(-F "scan_type=${SCAN_TYPE}"); fi
         if [ -n "$FORMAT" ]; then args+=(-F "format=${FORMAT}"); fi
 
-        code=$(curl -sS -o response.json -w '%{http_code}' -X POST "${GUARDIANO_URL%/}/api/v1/scans" \
+        attempt=1
+        while :; do
+          code=$(curl -sS -o "$response" -w '%{http_code}' -X POST "${GUARDIANO_URL%/}/api/v1/scans" \
           -H "Authorization: Bearer ${GUARDIANO_TOKEN}" "${args[@]}") || {
-            echo "::error::Could not reach Guardiano at ${GUARDIANO_URL}"; exit 1; }
+          echo "::error::Could not reach Guardiano at ${GUARDIANO_URL}"; exit 1; }
+          if [ "$code" != "503" ] || ! jq -e '.code == "ingest_busy"' "$response" >/dev/null 2>&1; then
+            break
+          fi
+          [ "$attempt" -lt 7 ] || break
+          sleep "$((attempt * 2))"
+          attempt=$((attempt + 1))
+        done
         if [ "$code" != "201" ]; then
-          echo "::error::Guardiano rejected the upload (HTTP $code): $(jq -r '.detail // .' response.json)"
+          echo "::error::Guardiano rejected the upload (HTTP $code)"
           exit 1
         fi
 
-        scan_id=$(jq -r '.id' response.json)
-        preview=$(jq -r 'if .source == "preview" then "true" else "false" end' response.json)
+        scan_id=$(jq -r '.id' "$response")
+        preview=$(jq -r 'if .source == "preview" then "true" else "false" end' "$response")
         # Not ".gate.passed // empty": jq's // also replaces false, which would hide a failing gate.
-        gate_passed=$(jq -r 'if .gate == null then "" else (.gate.passed | tostring) end' response.json)
+        gate_passed=$(jq -r 'if .gate == null then "" else (.gate.passed | tostring) end' "$response")
         echo "scan-id=${scan_id}" >> "$GITHUB_OUTPUT"
         echo "preview=${preview}" >> "$GITHUB_OUTPUT"
         echo "gate-passed=${gate_passed}" >> "$GITHUB_OUTPUT"
@@ -105,24 +121,26 @@ runs:
         {
           echo "### Guardiano scan #${scan_id}"
           if [ "$preview" = "true" ]; then
-            echo "Preview of \`$(jq -r '.preview.branch' response.json)\` (nothing was added to the inventory)."
-            jq -r '"- **\(.preview.counts.new)** new finding(s) of \(.preview.counts.total) reported"' response.json
-            jq -r '.preview.new[:20][] | "  - \(.severity): \(.title)"' response.json
+            echo "Preview of \`$(jq -r '.preview.branch' "$response")\` (nothing was added to the inventory)."
+            jq -r '"- **\(.preview.counts.new)** new finding(s) of \(.preview.counts.total) reported"' "$response"
+            if [ "$SHOW_DETAILS" = "true" ]; then
+              jq -r '.preview.new[:20][] | "  - \(.severity): \(.title)"' "$response"
+            fi
           else
-            jq -r '"- **\(.new_count)** new, \(.duplicate_count) known, \(.reopened_count) reopened, \(.auto_resolved_count) auto-resolved"' response.json
+            jq -r '"- **\(.new_count)** new, \(.duplicate_count) known, \(.reopened_count) reopened, \(.auto_resolved_count) auto-resolved"' "$response"
           fi
           if [ -n "$gate_passed" ]; then
             if [ "$gate_passed" = "true" ]; then
               echo "- Quality gate: **passed**"
             else
               echo "- Quality gate: **failed**"
-              jq -r '.gate.violations[] | "  - \(.message)"' response.json
+              if [ "$SHOW_DETAILS" = "true" ]; then jq -r '.gate.violations[] | "  - \(.message)"' "$response"; fi
             fi
           fi
         } >> "$GITHUB_STEP_SUMMARY"
 
         if [ "$gate_passed" = "false" ]; then
-          jq -r '.gate.violations[] | "::error::Guardiano quality gate: \(.message)"' response.json
+          echo "::error::Guardiano quality gate failed"
           if [ "$FAIL_ON_GATE" = "true" ]; then exit 1; fi
         fi
         exit 0

@@ -1,6 +1,6 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Plus, Trash2, Users } from "lucide-react";
-import { useRef, useState } from "react";
+import { useState } from "react";
 import UserMultiPicker from "./UserMultiPicker";
 import { request } from "../api/typed";
 import type { Team } from "../api/types";
@@ -114,18 +114,12 @@ function TeamDialog({
   const [description, setDescription] = useState(team?.description ?? "");
   const [members, setMembers] = useState<number[]>((team?.members ?? []).map((m) => m.id));
 
-  // Saving is two requests. If the team is created and setting its members then fails, a second
-  // press of Save must update that team, not create another one with the same name.
-  const created = useRef<number | null>(null);
   const save = useMutation({
-    mutationFn: async () => {
-      const body = { name: name.trim(), description };
-      const id = team?.id ?? created.current;
-      const saved = id
-        ? await request("patch", "/api/v1/teams/{team_id}", { params: { team_id: Number(id) }, body })
-        : await request("post", "/api/v1/teams", { body });
-      created.current = saved.id;
-      return request("put", "/api/v1/teams/{team_id}/members", { params: { team_id: Number(saved.id) }, body: { user_ids: members } });
+    mutationFn: () => {
+      const body = { name: name.trim(), description, user_ids: members };
+      return team
+        ? request("patch", "/api/v1/teams/{team_id}", { params: { team_id: team.id }, body })
+        : request("post", "/api/v1/teams", { body });
     },
     onSuccess: (saved) => {
       onSaved();

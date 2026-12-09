@@ -92,17 +92,22 @@ describe("AuthContext", () => {
     ]);
   });
 
-  it("forgets the user and every cached query on sign-out, even if the server call fails", async () => {
+  it("keeps the session available for retry until sign-out is confirmed", async () => {
     const { auth, client } = mount(
       vi
         .fn()
         .mockResolvedValueOnce(json(200, { access_token: "t", user: person("admin") }))
-        .mockRejectedValueOnce(new TypeError("Failed to fetch")),
+        .mockRejectedValueOnce(new TypeError("Failed to fetch"))
+        .mockResolvedValueOnce(new Response(null, { status: 204 })),
     );
     await waitFor(() => expect(auth().user).not.toBeNull());
     client.setQueryData(["findings"], { secret: true });
 
-    await act(() => auth().logout().catch(() => {}));
+    await act(async () => {
+      await expect(auth().logout()).rejects.toThrow("Failed to fetch");
+    });
+    expect(auth().user).not.toBeNull();
+    await act(() => auth().logout());
     expect(auth().user).toBeNull();
     expect(client.getQueryData(["findings"])).toBeUndefined();
   });

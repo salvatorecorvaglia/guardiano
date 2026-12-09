@@ -4,9 +4,8 @@ import json
 import re
 import shutil
 import subprocess
+import sys
 from pathlib import Path
-
-from app.main import app
 
 ROOT = Path(__file__).resolve().parent
 
@@ -15,7 +14,7 @@ def versions(path: Path) -> dict[str, str]:
     return dict(re.findall(r"^([\w.-]+)==([^\s\\]+)", path.read_text(), re.MULTILINE))
 
 
-def main() -> None:
+def check_locks() -> None:
     # Compare complete exports (including hashes and markers) with the authoritative resolution.
     # The header records the command used to export, so it is not part of the dependency contract.
     def normalized(value: str) -> list[str]:
@@ -49,11 +48,20 @@ def main() -> None:
     mismatches = {name for name, version in runtime.items() if development.get(name) != version}
     if mismatches:
         raise SystemExit(f"Runtime/dev dependency locks disagree: {sorted(mismatches)}")
+
+
+def check_api() -> None:
+    from app.main import app
+
     schema = ROOT.parent / "frontend/src/api/openapi.json"
     if json.loads(schema.read_text()) != app.openapi():
         raise SystemExit("OpenAPI changed: export app.openapi() and run pnpm gen:api")
-    print("API schema and runtime/dev dependency contracts match")
+    print("API schema matches")
 
 
 if __name__ == "__main__":
-    main()
+    if "--api-only" not in sys.argv:
+        check_locks()
+        print("Runtime/dev dependency contracts match")
+    if "--locks-only" not in sys.argv:
+        check_api()

@@ -156,11 +156,13 @@ def backup(env, target, keyfile):
     print(f'Encrypted backup: {target}')
 
 
-def restore_drill(archive, keyfile, env=None, application_check=False):
+def restore_drill(archive, keyfile, env=None, application_check=False, *, backend_image=None):
     manifest = json.loads(Path(str(archive) + '.json').read_text())
     if manifest['format'] != 1 or not hmac.compare_digest(
             manifest['hmac_sha256'], archive_mac(archive, keyfile)):
         raise ValueError('Backup authentication failed; refusing restore')
+    if application_check and not env:
+        raise ValueError('Application restore checks require the original --env-file')
     postgres_image = (config(env)['services']['db']['image']
                       if env and Path(env).is_file() else 'postgres:16-alpine')
     name = 'guardiano-restore-' + uuid.uuid4().hex[:12]
@@ -190,15 +192,13 @@ def restore_drill(archive, keyfile, env=None, application_check=False):
              '-c', ('SELECT * FROM alembic_version; SELECT count(*) FROM users; '
                     'SELECT count(*) FROM findings; SELECT count(*) FROM assets;')])
         if application_check:
-            if not env:
-                raise ValueError('Application restore checks require the original --env-file')
             deployment = config(env)['services']['backend']
             payload = {'environment': deployment['environment']}
             # Secrets travel on stdin rather than command arguments or Docker environment metadata.
             run(['docker', 'run', '--rm', '-i', '--network', 'container:' + name,
-                 deployment['image'], 'python', '-c', APPLICATION_CHECK],
+                 backend_image or deployment['image'], 'python', '-c', APPLICATION_CHECK],
                 input=json.dumps(payload), text=True)
-        print('Isolated restore passed' + (' including application/MFA/inventory checks' if application_check
+        print('Isolated restore passed' + (' including migration, decryption and inventory checks' if application_check
                                          else '; application checks still required'))
     finally:
         run(['docker', 'rm', '-fv', name], stdout=subprocess.DEVNULL)
@@ -216,7 +216,7 @@ def smoke(url):
 
 # Runs only inside the isolated restored database network; never writes to the source installation.
 APPLICATION_CHECK = r"""
-import json, os, sys, time
+import json, os, secrets, sys
 payload = json.load(sys.stdin)
 os.environ.update({k: str(v) for k, v in payload['environment'].items() if v is not None})
 os.environ['DATABASE_URL'] = 'postgresql+psycopg://postgres@127.0.0.1:5432/restore_test'
@@ -226,8 +226,12 @@ from sqlalchemy import select
 from app.main import app
 from app.core.db import SessionLocal
 from app.core.crypto import decrypt
-from app.core.totp import code_at, current_step
+from app.core.config import settings
+from app.core.schema import initialize_schema
+from app.core.security import create_access_token
 from app.models import User, Integration, Webhook
+
+initialize_schema()
 with SessionLocal() as db:
     for user in db.scalars(select(User).where(User.mfa_secret.is_not(None))):
         decrypt(user.mfa_secret)
@@ -235,28 +239,19 @@ with SessionLocal() as db:
         decrypt(integration.secret_encrypted)
     for webhook in db.scalars(select(Webhook)):
         webhook.secret
-    admin = db.scalar(select(User).where(User.email == os.environ['GUARDIANO_ADMIN_EMAIL']))
-    assert admin is not None, 'Initial administrator absent; use recovery staging for your chosen account'
-    secret = decrypt(admin.mfa_secret) if admin.mfa_enabled else None
-    last_step = admin.mfa_last_step or 0
+    admin = db.scalar(
+        select(User).where(User.role == 'admin', User.is_active.is_(True)).order_by(User.id).limit(1)
+    )
+    if admin is None:
+        raise RuntimeError('No active administrator in the restored database')
+    # The disposable container has no external network. Exercise authorization with a
+    # locally issued token without depending on bootstrap credentials or a live IdP.
+    settings.secret_key = secrets.token_urlsafe(64)
+    token = create_access_token(admin.id, admin.role, admin.token_version, sso=True)
 with TestClient(app, base_url='https://restore.test') as client:
-    assert client.get('/readyz').status_code == 200
-    response = client.post('/api/v1/auth/login', json={
-        'email': os.environ['GUARDIANO_ADMIN_EMAIL'], 'password': os.environ['GUARDIANO_ADMIN_PASSWORD']})
-    assert response.status_code == 200, 'Restored administrator login failed'
-    session = response.json()
-    if secret:
-        step = current_step(time.time())
-        if step <= last_step:
-            time.sleep(max(0, (last_step + 1) * 30 - time.time()) + 1)
-        response = client.post('/api/v1/auth/login/mfa', json={
-            'mfa_token': session['mfa_token'], 'code': code_at(secret, current_step(time.time()))})
-        assert response.status_code == 200, 'Restored MFA login failed'
-        session = response.json()
-    headers = {'Authorization': 'Bearer ' + session['access_token']}
-    response = client.get('/api/v1/findings', headers=headers)
-    assert response.status_code == 200, 'Restored inventory is inaccessible'
-    print('Restored application readiness, MFA decryption/login and inventory passed')
+    client.get('/readyz').raise_for_status()
+    client.get('/api/v1/findings', headers={'Authorization': 'Bearer ' + token}).raise_for_status()
+print('Restored application migration, readiness, decryption and inventory passed')
 """
 
 
@@ -271,7 +266,7 @@ def deploy(env, upgrade, archive, keyfile):
         run(commands + ['stop', 'frontend', 'worker', 'backend'])
         # On any failure leave writes stopped; never guess at a schema rollback.
         backup(env, archive, keyfile)
-        restore_drill(archive, keyfile)
+        restore_drill(archive, keyfile, env, application_check=True)
     run(commands + ['up', '-d', '--no-build', '--wait', '--wait-timeout', '180'])
     smoke(config(env)['services']['backend']['environment']['PUBLIC_URL'])
     print('Deployment passed readiness and HTTPS smoke; verify login and integrations before resuming writes')

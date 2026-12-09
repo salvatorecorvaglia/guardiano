@@ -30,7 +30,7 @@ docker compose up --build -d
 
 If you already have a `.env` file, keep it and review any new settings in [.env.example](.env.example).
 
-Open <http://localhost:8080>. On an empty database, Guardiano creates the first administrator using `GUARDIANO_ADMIN_EMAIL` and `GUARDIANO_ADMIN_PASSWORD`. The example file supplies `admin@example.com` / `ChangeMe-Admin-2026!` for local evaluation; replace these values before starting any shared installation.
+Open <http://localhost:8080>. The quick-start web port binds to loopback by default. On an empty database, Guardiano creates the first administrator using `GUARDIANO_ADMIN_EMAIL` and `GUARDIANO_ADMIN_PASSWORD`. The example file supplies `admin@example.com` / `ChangeMe-Admin-2026!` for local evaluation; replace these values before starting any shared installation.
 
 | Service | Local address |
 | --- | --- |
@@ -92,9 +92,10 @@ The asset is created if it does not exist and the caller has access to create it
 - Preview details and severity counts include auto-triage effects; each detailed finding also retains its
   `scanner_severity`. The optional `preview.would_resolve` count reports what `close_missing` would
   resolve without changing inventory. It is null for older previews that did not record this count.
+- If the server returns HTTP 503 with `code: "ingest_busy"`, wait for the `Retry-After` delay and retry. The upload was rejected before ingestion. The bundled CI integrations retry this response up to six times.
 - A successful upload returns HTTP 201. Check the response's `gate.passed` value separately to enforce a quality gate in CI; `gate` is null when no policy applies.
 
-Ready-made CI integrations are available in [integrations/github-action](integrations/github-action/action.yml) and [integrations/gitlab](integrations/gitlab/guardiano.gitlab-ci.yml).
+Ready-made CI integrations are available in [integrations/github-action](integrations/github-action/action.yml) and [integrations/gitlab](integrations/gitlab/guardiano.gitlab-ci.yml). Both show counts and gate outcomes by default. Detailed logging requires `show-details: "true"` on GitHub or `GUARDIANO_SHOW_DETAILS: "true"` on GitLab.
 
 Asset and user selectors search in bounded pages and keep selected identities visible when searches
 change. Existing `/assets/options` and `/users/directory` list APIs remain compatible; new clients can
@@ -122,6 +123,8 @@ Asset search and selection both enforce the caller's asset visibility.
 | `RETENTION_*`, `METRICS_*` | Record retention and optional Prometheus metrics |
 
 Keep `INTEGRATIONS_KEY` persistent and independent of `SECRET_KEY`. Without it, encryption derives from `SECRET_KEY`, so rotating the signing key also makes stored credentials and MFA secrets unreadable. Back up configuration secrets separately from the database.
+
+During an upgrade that scrubs legacy password-reset jobs, existing unused reset links expire. Users can request a new link after the API and worker have both been upgraded.
 
 When upgrading an installation with existing SSO accounts, apply migrations, then explicitly bind
 legacy identities to the **original** provider before allowing SSO traffic:
@@ -217,6 +220,16 @@ pnpm build
 ```
 
 Browser and accessibility tests use Playwright via `pnpm test:browser`. See the [CI workflow](.github/workflows/ci.yml) for the PostgreSQL, Python environment, and Chromium setup.
+
+### Search and export profiling
+
+Run `python -m benchmarks.profile_search --output /tmp/guardiano-search.json` from `backend` with `DATABASE_URL` pointing to an empty disposable test database. The benchmark seeds assets and components, captures the search endpoint's SQL execution plans, and records the returned matches. The dashboard browser scenario records per-panel request timings.
+
+Findings exports stream into the selected file in browsers that provide a save-file picker. Other browsers use the standard browser download fallback.
+
+### Upload contention probe
+
+Run `backend/benchmarks/upload_limits.py` with a disposable local PostgreSQL database and an explicit `--output` path. It records upload latency, contention rejection latency and the bytes spooled by the application multipart parser. To include a local reverse proxy, pass `--proxy-url` and set `--port` to the upstream port configured in that proxy.
 
 ### Dependency and API contracts
 

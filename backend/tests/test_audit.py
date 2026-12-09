@@ -1,5 +1,7 @@
 """System audit log: user, asset, token and auth actions, and the admin audit API."""
 
+from datetime import datetime
+
 from sqlalchemy import select
 
 from app.models import AuditLog
@@ -68,7 +70,7 @@ def test_token_lifecycle_is_audited(client, auth, db):
 
     create, revoke = entries(db, "token.")
     assert create.changes["scopes"] == ["ingest"] and create.changes["expires_at"]
-    assert create.changes["expires_at"][:19] == token["expires_at"][:19]
+    assert datetime.fromisoformat(create.changes["expires_at"]) == datetime.fromisoformat(token["expires_at"])
     assert token["token"] not in str(create.changes) and create.target_label.startswith("ci (")
     assert revoke.action == "token.revoke" and revoke.target_id == token["id"]
 

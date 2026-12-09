@@ -3111,6 +3111,7 @@ export interface TagCount {
 export interface TeamCreate {
   description: string;
   name: string;
+  user_ids?: number[] | null;
 }
 export interface TeamMembers {
   /**
@@ -3129,6 +3130,7 @@ export interface TeamOut {
 export interface TeamUpdate {
   description?: string | null;
   name?: string | null;
+  user_ids?: number[] | null;
 }
 export interface TicketCreate {
   /**
@@ -6316,6 +6318,17 @@ export interface OperationUploadScanApiV1ScansPost {
         "application/json": HTTPValidationError;
       };
     };
+    "503": {
+      headers: {
+        [k: string]: unknown;
+      };
+      content: {
+        "application/json": {
+          code: "ingest_busy";
+          detail: string;
+        };
+      };
+    };
   };
   requestBody: {
     content: {
@@ -6559,6 +6572,7 @@ export interface OperationCreateTeamApiV1TeamsPost {
 export interface Input_TeamCreate {
   description?: string;
   name: string;
+  user_ids?: number[] | null;
 }
 export interface OperationDeleteTeamApiV1Teams_TeamId_Delete {
   parameters: {
@@ -6623,6 +6637,7 @@ export interface OperationUpdateTeamApiV1Teams_TeamId_Patch {
 export interface Input_TeamUpdate {
   description?: string | null;
   name?: string | null;
+  user_ids?: number[] | null;
 }
 export interface OperationSetMembersApiV1Teams_TeamId_MembersPut {
   parameters: {

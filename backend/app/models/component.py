@@ -17,6 +17,12 @@ class Component(TimestampMixin, Base):
         UniqueConstraint("asset_id", "key", name="uq_components_asset_key"),
         Index("ix_components_name", "name"),
         Index("ix_components_purl", "purl"),
+        Index(
+            "ix_components_name_trgm", "name", postgresql_using="gin", postgresql_ops={"name": "gin_trgm_ops"}
+        ),
+        Index(
+            "ix_components_purl_trgm", "purl", postgresql_using="gin", postgresql_ops={"purl": "gin_trgm_ops"}
+        ),
         Index("ix_components_licenses", "licenses", postgresql_using="gin"),
     )
 

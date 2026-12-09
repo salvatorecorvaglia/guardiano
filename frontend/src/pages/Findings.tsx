@@ -157,7 +157,7 @@ export default function Findings() {
     },
   });
   const exporter = useMutation({
-    mutationFn: (ext: typeof EXPORTS[number]["ext"]) => download(`/api/v1/findings/export.${ext}`, { query: { ...findingFilters(query), sort } }, `guardiano-findings.${ext}`),
+    mutationFn: (ext: typeof EXPORTS[number]["ext"]) => download(`/api/v1/findings/export.${ext}`, { query: { ...findingFilters(query), sort } }, `guardiano-findings.${ext}`, true),
   });
 
   function addBulkTag(e: FormEvent) {

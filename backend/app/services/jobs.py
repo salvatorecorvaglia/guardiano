@@ -152,6 +152,7 @@ def claim(db: Session, now: datetime | None = None) -> Job | None:
         db.rollback()
         return None
     job.status, job.attempts, job.locked_at = RUNNING, job.attempts + 1, now
+    job.started_at = now
     job.claim_token = uuid.uuid4().hex
     db.commit()
     return job
@@ -167,6 +168,8 @@ def _finish(
     job.claim_token = None
     if error is None:
         job.status, job.finished_at = DONE, now
+        if job.kind == "email.send" and job.payload.get("kind") == "password_reset":
+            job.payload = {"kind": "password_reset"}
         return
     job.last_error = truncate(error, _ERROR_LIMIT)
     if job.attempts >= job.max_attempts:
@@ -292,7 +295,7 @@ def schedule_periodic(db: Session, now: datetime | None = None) -> list[str]:
 def retry(job: Job, now: datetime | None = None) -> None:
     """Requeue a dead (or queued) job for an immediate run with a fresh attempt budget."""
     job.status, job.attempts, job.run_after = QUEUED, 0, now or utcnow()
-    job.locked_at = job.finished_at = job.claim_token = None
+    job.started_at = job.locked_at = job.finished_at = job.claim_token = None
 
 
 class Worker:

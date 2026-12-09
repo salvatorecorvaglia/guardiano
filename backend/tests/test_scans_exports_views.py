@@ -80,6 +80,15 @@ def test_scan_diff_errors(client, auth, db, asset):
     assert client.get("/api/v1/scans/999/diff", headers=auth["viewer"]).status_code == 404
 
 
+def test_preview_is_not_a_comparison_baseline(client, auth, db, asset):
+    preview = ingest_report(db, native("a"), asset, None, IngestOptions(preview=True))
+    scan = ingest_report(db, native("a"), asset, None, IngestOptions())
+    response = client.get(
+        f"/api/v1/scans/{scan.id}/diff", params={"against": preview.id}, headers=auth["viewer"]
+    )
+    assert response.status_code == 422
+
+
 # ---- exports ------------------------------------------------------------------------------------
 
 

@@ -1,4 +1,5 @@
 from typing import Literal
+from urllib.parse import quote
 
 from fastapi import APIRouter, Depends, File, HTTPException, Query, Request, UploadFile, status
 from fastapi.responses import JSONResponse
@@ -19,7 +20,7 @@ from app.schemas.scan import AssetRef
 from app.services import audit, licenses, sbom, vex
 from app.services.asset_names import ensure_available
 from app.services.queries import ACTIVE, criticality_multiplier_expr, like_pattern, severity_weight_expr
-from app.services.scope import Scope
+from app.services.scope import Scope, scope_for
 
 router = APIRouter(prefix="/assets", tags=["assets"])
 manager = require(Role.manager, None)
@@ -52,11 +53,13 @@ def _check_product(db: Session, product_id: int | None) -> None:
         raise HTTPException(422, "Product not found")
 
 
-def _check_assignee(db: Session, user_id: int | None) -> None:
+def _check_assignee(db: Session, user_id: int | None, team_id: int | None) -> None:
     if user_id is not None:
         user = db.get(User, user_id)
         if user is None or not user.is_active:
             raise HTTPException(422, "Default assignee not found")
+        if not scope_for(db, user).owns(Asset(team_id=team_id)):
+            raise HTTPException(422, "Default assignee cannot access this asset")
 
 
 def _summary_query(assets: Select | list[int] | None = None) -> tuple[Select, dict[str, ColumnElement]]:
@@ -201,12 +204,12 @@ def list_assets(
 def create_asset(
     body: AssetCreate, request: Request, user: User = Depends(manager), db: Session = Depends(get_db)
 ):
-    _check_assignee(db, body.default_assignee_id)
     _check_product(db, body.product_id)
     if body.team_id is not None:
         if user.role != Role.admin.value:
             raise HTTPException(status.HTTP_403_FORBIDDEN, "Only an administrator can put an asset in a team")
         _check_team(db, body.team_id)
+    _check_assignee(db, body.default_assignee_id, body.team_id)
     ensure_available(db, body.name)
     asset = Asset(**body.model_dump(mode="json"))
     db.add(asset)
@@ -260,14 +263,18 @@ def update_asset(
     if "name" in changes:
         ensure_available(db, changes["name"], asset.id)
     _check_product(db, changes.get("product_id"))
-    if "default_assignee_id" in changes:
-        _check_assignee(db, changes["default_assignee_id"])
     if "team_id" in changes:
         # Only administrators move an asset between teams: otherwise anybody who can edit an asset could
         # hide it from its team, or help themselves to another team's.
         if user.role != Role.admin.value:
             raise HTTPException(status.HTTP_403_FORBIDDEN, "Only an administrator can change an asset's team")
         _check_team(db, changes["team_id"])
+    if "default_assignee_id" in changes or "team_id" in changes:
+        _check_assignee(
+            db,
+            changes.get("default_assignee_id", asset.default_assignee_id),
+            changes.get("team_id", asset.team_id),
+        )
     before = audit.snapshot(asset, _AUDITED)
     for k, v in changes.items():
         setattr(asset, k, v)
@@ -354,6 +361,13 @@ def asset_components(
     return Page(items=items, total=total, page=page, page_size=page_size)
 
 
+def _attachment(name: str, extension: str) -> str:
+    safe = "".join(ch if ch.isalnum() or ch in "-_." else "-" for ch in name)
+    filename = f"{safe}.{extension}"
+    fallback = filename.encode("ascii", "replace").decode().replace("?", "-")
+    return f"attachment; filename=\"{fallback}\"; filename*=UTF-8''{quote(filename, safe='')}"
+
+
 @router.get("/{asset_id}/sbom", response_class=JSONResponse)
 def asset_sbom(
     asset_id: int,
@@ -393,12 +407,11 @@ def asset_sbom(
         else:
             document["comment"] = notice
     ext = "cdx.json" if format == "cyclonedx" else "spdx.json"
-    safe = "".join(ch if ch.isalnum() or ch in "-_." else "-" for ch in asset.name)
     media = "application/vnd.cyclonedx+json" if format == "cyclonedx" else "application/spdx+json"
     return JSONResponse(
         document,
         media_type=media,
-        headers={"Content-Disposition": f'attachment; filename="{safe}.{ext}"'},
+        headers={"Content-Disposition": _attachment(asset.name, ext)},
     )
 
 
@@ -414,11 +427,10 @@ def asset_vex(
     asset = _get(db, asset_id, scope)
     rows = vex.exportable(db, asset)
     document = vex.openvex(asset, rows) if format == "openvex" else vex.cyclonedx(asset, rows)
-    safe = "".join(ch if ch.isalnum() or ch in "-_." else "-" for ch in asset.name)
     ext = "openvex.json" if format == "openvex" else "vex.cdx.json"
     media = "application/json" if format == "openvex" else "application/vnd.cyclonedx+json"
     return JSONResponse(
-        document, media_type=media, headers={"Content-Disposition": f'attachment; filename="{safe}.{ext}"'}
+        document, media_type=media, headers={"Content-Disposition": _attachment(asset.name, ext)}
     )
 
 

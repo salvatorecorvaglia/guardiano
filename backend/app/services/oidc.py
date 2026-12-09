@@ -311,10 +311,12 @@ def sign_in(db: Session, claims: JsonObject) -> User:
         raise SsoError(
             "Legacy single sign-on identities must be bound to their original issuer by an operator"
         )
-    user = db.scalar(select(User).where(User.oidc_subject == subject, User.oidc_issuer == issuer))
+    user = db.scalar(
+        select(User).where(User.oidc_subject == subject, User.oidc_issuer == issuer).with_for_update()
+    )
     if user is None and email and settings.oidc_link_by_email:
         # First sign-in for somebody who already has a local account: adopt it, by verified address.
-        existing = db.scalar(select(User).where(User.email == email))
+        existing = db.scalar(select(User).where(User.email == email).with_for_update())
         if existing is not None:
             if not verified:
                 raise SsoError(

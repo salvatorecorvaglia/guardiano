@@ -82,7 +82,7 @@ services:
       MAX_UPLOAD_MB: ${MAX_UPLOAD_MB:-50}
       REAL_IP_FROM: ${REAL_IP_FROM:-127.0.0.1/32}
     ports:
-      - "${HTTP_PORT:-8080}:8080"
+      - "${HTTP_BIND:-127.0.0.1}:${HTTP_PORT:-8080}:8080"
     depends_on:
       backend:
         condition: service_healthy

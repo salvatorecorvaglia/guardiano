@@ -186,7 +186,7 @@ export default function UploadDialog({
         onDragLeave={() => setDragging(false)}
         onDrop={onDrop}
         className={clsx(
-          "flex cursor-pointer flex-col items-center justify-center rounded-xl border-2 border-dashed px-4 py-8 text-center transition-colors",
+          "flex cursor-pointer flex-col items-center justify-center rounded-xl border-2 border-dashed focus-within:ring-2 focus-within:ring-accent px-4 py-8 text-center transition-colors",
           dragging ? "border-accent bg-accent/5" : "border-line hover:border-accent/60",
         )}
       >

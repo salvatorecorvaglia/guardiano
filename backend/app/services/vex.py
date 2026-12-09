@@ -24,7 +24,7 @@ from datetime import UTC, datetime
 from typing import Any
 from urllib.parse import unquote
 
-from sqlalchemy import select
+from sqlalchemy import func, or_, select
 from sqlalchemy.orm import Session, selectinload
 
 from app.core.config import settings
@@ -286,9 +286,14 @@ def apply(db: Session, asset: Asset, statements: list[Statement], actor: User) -
     """Apply statements to the asset's findings. The caller commits."""
     if len(statements) > MAX_STATEMENTS:
         raise ValidationFailed(f"A VEX document may hold at most {MAX_STATEMENTS} statements")
+    candidates = sorted({s.vulnerability.upper() for s in statements if s.status in _APPLY})
     findings = db.scalars(
         select(Finding)
-        .where(Finding.asset_id == asset.id, Finding.type == "sca")
+        .where(
+            Finding.asset_id == asset.id,
+            Finding.type == "sca",
+            or_(func.upper(Finding.cve_id).in_(candidates), func.upper(Finding.vuln_id).in_(candidates)),
+        )
         .options(selectinload(Finding.links), selectinload(Finding.asset))
         .order_by(Finding.id)
         .with_for_update(of=Finding)

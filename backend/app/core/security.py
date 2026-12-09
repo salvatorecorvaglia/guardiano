@@ -45,12 +45,14 @@ def _encode(sub: str, kind: str, ttl: timedelta, extra: dict[str, Any] | None = 
     return jwt.encode(payload, settings.secret_key, algorithm=JWT_ALG)
 
 
-def create_access_token(user_id: int, role: str, token_version: int, *, sso: bool = False) -> str:
+def create_access_token(
+    user_id: int, role: str, token_version: int, *, sso: bool = False, session_id: str | None = None
+) -> str:
     return _encode(
         str(user_id),
         "access",
         timedelta(minutes=settings.access_token_ttl_minutes),
-        {"role": role, "ver": token_version, "sso": sso},
+        {"role": role, "ver": token_version, "sso": sso, **({"sid": session_id} if session_id else {})},
     )
 
 

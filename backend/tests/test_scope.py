@@ -383,6 +383,23 @@ def test_a_team_change_is_audited(client, auth, db, world, users):
     assert entry.changes["members"] == {"from": ["analyst@test.io"], "to": ["viewer@test.io"]}
 
 
+def test_team_edit_can_replace_members_atomically(client, auth, db, world, users):
+    team = world["teams"]["payments"]
+    original = team.name
+    url = f"/api/v1/teams/{team.id}"
+    response = client.patch(url, json={"name": "new-name", "user_ids": [999_999]}, headers=auth["admin"])
+    assert response.status_code == 422
+    db.refresh(team)
+    assert team.name == original
+
+    response = client.patch(
+        url, json={"name": "new-name", "user_ids": [users["viewer"].id]}, headers=auth["admin"]
+    )
+    assert response.status_code == 200
+    assert response.json()["name"] == "new-name"
+    assert [member["id"] for member in response.json()["members"]] == [users["viewer"].id]
+
+
 def test_a_scoped_user_cannot_assign_work_across_the_boundary(client, auth, db, world, users):
     """Assignments must not disclose work to people outside the asset scope."""
     mine = ids_by_asset(db)["payments-api"][0]

@@ -23,3 +23,7 @@ class ValidationFailed(DomainError):
 
 class Busy(DomainError):
     status_code = 503
+
+
+class IngestBusy(Busy):
+    retry_after = 2

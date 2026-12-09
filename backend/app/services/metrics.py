@@ -221,12 +221,21 @@ def collect(db: Session) -> list[tuple[str, str, dict[str, str], float]]:
         )
     add(
         "guardiano_job_oldest_queued_seconds",
-        "Age of the oldest job still waiting to run; the honest measure of queue lag.",
+        "Time since the oldest runnable queued job became due.",
         db.scalar(
-            select(func.extract("epoch", func.now() - func.min(Job.created_at))).where(Job.status == QUEUED)
+            select(func.extract("epoch", func.now() - func.min(Job.run_after))).where(
+                Job.status == QUEUED, Job.run_after <= func.now()
+            )
         ),
     )
 
+    add(
+        "guardiano_job_longest_running_seconds",
+        "Time since the oldest running job was claimed.",
+        db.scalar(
+            select(func.extract("epoch", func.now() - func.min(Job.started_at))).where(Job.status == RUNNING)
+        ),
+    )
     add("guardiano_assets", "Assets under management.", db.scalar(select(func.count()).select_from(Asset)))
     add("guardiano_scans_total", "Scans ingested.", db.scalar(select(func.count()).select_from(Scan)))
     add(

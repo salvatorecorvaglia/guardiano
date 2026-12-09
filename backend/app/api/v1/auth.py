@@ -12,6 +12,7 @@ from sqlalchemy import func, select, update
 from sqlalchemy.orm import Session
 
 from app.core.config import settings
+from app.core.crypto import encrypt
 from app.core.db import get_db
 from app.core.deps import session_user
 from app.core.ratelimit import limiter
@@ -96,7 +97,9 @@ def _issue(
     )
     out = _out(user, sso=family.is_sso)
     return LoginResponse(
-        access_token=create_access_token(user.id, user.role, user.token_version, sso=family.is_sso),
+        access_token=create_access_token(
+            user.id, user.role, user.token_version, sso=family.is_sso, session_id=family.id
+        ),
         expires_in=settings.access_token_ttl_minutes * 60,
         user=out,
     )
@@ -163,7 +166,6 @@ def login(request: Request, body: LoginRequest, response: Response, db: Session 
         target_id=user.id,
         target_label=user.email,
     )
-    db.commit()
     return _issue(response, user, db)
 
 
@@ -224,6 +226,7 @@ def logout_all(
     request: Request, response: Response, user: User = Depends(session_user), db: Session = Depends(get_db)
 ):
     """Revoke every session of the current user, on all devices."""
+    db.refresh(user, with_for_update=True)
     user.token_version += 1
     audit.record(
         db,
@@ -253,7 +256,8 @@ def change_password(
     user: User = Depends(session_user),
     db: Session = Depends(get_db),
 ):
-    if not verify_password(body.current_password, user.password_hash):
+    db.refresh(user, with_for_update=True)
+    if not user.is_active or not verify_password(body.current_password, user.password_hash):
         raise HTTPException(status.HTTP_400_BAD_REQUEST, "Current password is incorrect")
     user.password_hash = hash_password(body.new_password)
     user.token_version += 1  # invalidate other sessions
@@ -267,9 +271,10 @@ def change_password(
         target_label=user.email,
         changes={"password": "changed"},
     )
-    db.commit()
     # Re-issue this session with the new token version so only *other* sessions are signed out.
-    return _issue(response, user, db)
+    credential = request.headers.get("authorization", "").partition(" ")[2]
+    current_session = decode_token(credential, "access") or {}
+    return _issue(response, user, db, sso=bool(current_session.get("sso")))
 
 
 # ---- self-service password reset ----------------------------------------------------------------
@@ -290,16 +295,19 @@ def forgot_password(request: Request, body: ForgotPassword, db: Session = Depend
     user = db.scalar(select(User).where(func.lower(User.email) == body.email.strip().lower()))
     if user is not None and user.is_active:
         raw = secrets.token_urlsafe(32)
-        db.add(
-            PasswordReset(
-                user_id=user.id,
-                token_hash=hash_api_token(raw),
-                expires_at=utcnow() + timedelta(minutes=settings.password_reset_ttl_minutes),
-                requested_ip=audit.client_ip(request),
-            )
+        reset = PasswordReset(
+            user_id=user.id,
+            token_hash=hash_api_token(raw),
+            expires_at=utcnow() + timedelta(minutes=settings.password_reset_ttl_minutes),
+            requested_ip=audit.client_ip(request),
         )
-        message = email.password_reset(raw, settings.password_reset_ttl_minutes)
-        jobs.enqueue(db, email.SEND_JOB, {**message.as_payload(user.email), "kind": "password_reset"})
+        db.add(reset)
+        db.flush()
+        jobs.enqueue(
+            db,
+            email.SEND_JOB,
+            {"kind": "password_reset", "reset_id": reset.id, "encrypted_token": encrypt(raw)},
+        )
         audit.record(
             db,
             "auth.password_reset_requested",
@@ -323,8 +331,15 @@ def reset_password(request: Request, body: ResetPassword, response: Response, db
     if reset is None or reset.used_at is not None or reset.expires_at <= now or not reset.user.is_active:
         raise HTTPException(status.HTTP_400_BAD_REQUEST, "This reset link is invalid or has expired")
     user = db.get(User, reset.user_id, with_for_update=True, populate_existing=True)
-    db.refresh(reset, with_for_update={"of": PasswordReset})
-    if reset.used_at is not None or not user.is_active:
+    reset = db.get(PasswordReset, reset.id, with_for_update=True, populate_existing=True)
+    now = utcnow()
+    if (
+        user is None
+        or not user.is_active
+        or reset is None
+        or reset.used_at is not None
+        or reset.expires_at <= now
+    ):
         raise HTTPException(400, "This reset link is invalid or has expired")
     reset.used_at = now
     db.execute(
@@ -463,7 +478,6 @@ def oidc_callback(
         target_label=user.email,
         changes={"role": user.role},
     )
-    db.commit()
 
     target = f"{home}{oidc.safe_redirect(redirect_to) or '/'}"
     redirect = RedirectResponse(target, status_code=303)
@@ -549,7 +563,6 @@ def login_mfa(request: Request, body: MfaVerify, response: Response, db: Session
         target_label=user.email,
         changes={"second_factor": "recovery code" if used_recovery else "app"},
     )
-    db.commit()
     return _issue(response, user, db)
 
 

@@ -71,8 +71,12 @@ async function tryRefresh(): Promise<boolean> {
 }
 
 export async function endSession(): Promise<void> {
-  setAccessToken(null);
-  const logout = () => fetch(`${BASE}/auth/logout`, { method: "POST", credentials: "same-origin" });
+  sessionEpoch += 1;
+  const logout = async () => {
+    const response = await fetch(`${BASE}/auth/logout`, { method: "POST", credentials: "same-origin" });
+    if (!response.ok) throw new ApiError(response.status, "Sign-out could not be confirmed");
+    setAccessToken(null);
+  };
   // Wait for in-flight refresh cookies before revoking the family they belong to.
   await refreshing?.catch(() => undefined);
   if (navigator.locks) await navigator.locks.request("guardiano-session", logout);
@@ -153,7 +157,29 @@ export async function api<T>(path: string, opts: RequestOptions = {}, retried = 
   return (await res.json()) as T;
 }
 
-export async function download(path: string, query: Query, filename: string) {
+type FilePicker = (options: { suggestedName: string }) => Promise<{
+  createWritable(): Promise<WritableStream<Uint8Array>>;
+}>;
+
+export async function download(path: string, query: Query, filename: string, streamToDisk = false) {
+  const { showSaveFilePicker } = window as Window & { showSaveFilePicker?: FilePicker };
+  if (streamToDisk && showSaveFilePicker) {
+    let target: Awaited<ReturnType<FilePicker>> | undefined;
+    try {
+      target = await showSaveFilePicker.call(window, { suggestedName: filename });
+    } catch (error) {
+      if (!(error instanceof DOMException)) throw error;
+      if (error.name === "AbortError") return;
+      if (error.name !== "SecurityError") throw error;
+    }
+    if (target) {
+      const response = await api<Response>(path, { query, raw: true });
+      const writable = await target.createWritable();
+      if (response.body) await response.body.pipeTo(writable);
+      else await writable.close();
+      return;
+    }
+  }
   const res = await api<Response>(path, { query, raw: true });
   const blob = await res.blob();
   const url = URL.createObjectURL(blob);

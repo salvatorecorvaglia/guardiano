@@ -180,7 +180,7 @@ function ScanDetailPage() {
     enabled: !!scanQuery.data && !isPreview,
   });
 
-  if (scanQuery.isLoading || (diff.isLoading && !isPreview))
+  if (scanQuery.isLoading)
     return (
       <div className="flex justify-center py-20">
         <Spinner />
@@ -189,12 +189,11 @@ function ScanDetailPage() {
   if (!scanQuery.data) return <ErrorBox error={scanQuery.error ?? "Scan not found"} />;
   const scan = scanQuery.data;
   if (isPreview) return <PreviewDetail scan={scan} />;
-  if (!diff.data) return <ErrorBox error={diff.error} />;
-  const { against } = diff.data;
+  const against = diff.data?.against;
   const tabs: { key: Tab; label: string; count: number }[] = against
     ? [
-        { key: "new", label: "New since previous scan", count: diff.data.new },
-        { key: "gone", label: "No longer reported", count: diff.data.no_longer_reported },
+        { key: "new", label: "New since previous scan", count: diff.data?.new ?? 0 },
+        { key: "gone", label: "No longer reported", count: diff.data?.no_longer_reported ?? 0 },
         { key: "all", label: "All in this scan", count: scan.total_count },
       ]
     : [{ key: "all", label: "All in this scan", count: scan.total_count }];
@@ -242,9 +241,13 @@ function ScanDetailPage() {
               <Link className="text-accent hover:underline" to={`/scans/${against.id}`}>
                 scan #{against.id}
               </Link>{" "}
-              ({against.tool_name}, {fmtDateTime(against.created_at)}). {fmtNum(diff.data.unchanged)} finding
-              {diff.data.unchanged === 1 ? " is" : "s are"} in both.
+              ({against.tool_name}, {fmtDateTime(against.created_at)}). {fmtNum(diff.data?.unchanged ?? 0)} finding
+              {diff.data?.unchanged === 1 ? " is" : "s are"} in both.
             </>
+          ) : diff.isPending ? (
+            <>Loading comparison…</>
+          ) : diff.isError ? (
+            <button type="button" className="btn-secondary" onClick={() => void diff.refetch()}>Retry scan comparison</button>
           ) : (
             <>First {scan.tool_name} scan of this asset, so there is nothing to compare with.</>
           )}

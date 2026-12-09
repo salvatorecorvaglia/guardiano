@@ -120,13 +120,50 @@ def test_http_readiness_rejects_wrong_revision_but_liveness_survives(client):
 def test_issuer_migration_preserves_legacy_identities_unbound(isolated_schema):
     with isolated_schema.begin() as connection:
         command.upgrade(migration_config(connection), "0002")
-        connection.execute(text(
-            "INSERT INTO users (email, full_name, password_hash, role, is_active, token_version, "
-            "oidc_subject, created_at, updated_at) VALUES "
-            "('legacy@test.io', '', 'unused', 'admin', true, 0, 'legacy-sub', now(), now())"
-        ))
+        connection.execute(
+            text(
+                "INSERT INTO users (email, full_name, password_hash, role, is_active, token_version, "
+                "oidc_subject, created_at, updated_at) VALUES "
+                "('legacy@test.io', '', 'unused', 'admin', true, 0, 'legacy-sub', now(), now())"
+            )
+        )
     initialize_schema(isolated_schema)
     with Session(isolated_schema) as db:
         user = db.scalar(select(User).where(User.email == "legacy@test.io"))
         assert user.role == "admin" and user.oidc_subject == "legacy-sub" and user.oidc_issuer is None
         assert user.token_version == 1
+
+
+def test_upgrade_invalidates_plaintext_reset_jobs_and_keeps_other_jobs(isolated_schema):
+    with isolated_schema.begin() as connection:
+        command.upgrade(migration_config(connection), "0004")
+        user_id = connection.scalar(
+            text(
+                "INSERT INTO users (email, full_name, password_hash, role, is_active, token_version, "
+                "created_at, updated_at) VALUES "
+                "('reset@test.io', '', 'unused', 'viewer', true, 0, now(), now()) "
+                "RETURNING id"
+            )
+        )
+        connection.execute(
+            text(
+                "INSERT INTO password_resets (user_id, token_hash, expires_at, created_at) "
+                "VALUES (:user_id, repeat('a', 64), now() + interval '1 hour', now())"
+            ),
+            {"user_id": user_id},
+        )
+        connection.execute(
+            text("""
+            INSERT INTO jobs (kind, payload, status, attempts, max_attempts, run_after, created_at)
+            VALUES ('email.send', '{"kind":"password_reset","text":"old recovery link"}',
+                    'queued', 0, 5, now(), now()),
+                   ('email.send', '{"kind":"digest"}', 'queued', 0, 5, now(), now())
+        """)
+        )
+    initialize_schema(isolated_schema)
+    with isolated_schema.connect() as connection:
+        assert connection.scalar(text("SELECT used_at IS NOT NULL FROM password_resets"))
+        assert connection.execute(text("SELECT status, payload FROM jobs ORDER BY id")).all() == [
+            ("done", {"kind": "password_reset"}),
+            ("queued", {"kind": "digest"}),
+        ]

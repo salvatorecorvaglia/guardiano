@@ -161,7 +161,7 @@ def main() -> None:
             samples.append((phase, routes[index % len(routes)], elapsed))
             return elapsed
 
-        def upload(index: int) -> float:
+        def upload(index: int) -> tuple[float, int]:
             report = {
                 "schema": "guardiano/v1",
                 "tool": {"name": "benchmark"},
@@ -179,14 +179,19 @@ def main() -> None:
                 ],
             }
             started = time.perf_counter()
-            response = client.post(
-                "/api/v1/scans",
-                headers=headers,
-                data={"asset_id": asset_id},
-                files={"file": ("report.json", json.dumps(report).encode(), "application/json")},
-            )
-            response.raise_for_status()
-            return time.perf_counter() - started
+            payload = json.dumps(report).encode()
+            for retries in range(41):
+                response = client.post(
+                    "/api/v1/scans",
+                    headers=headers,
+                    data={"asset_id": asset_id},
+                    files={"file": ("report.json", payload, "application/json")},
+                )
+                if response.status_code != 503 or retries == 40:
+                    response.raise_for_status()
+                    return time.perf_counter() - started, retries
+                time.sleep(0.1)
+            raise AssertionError("Unreachable upload retry state")
 
         with ThreadPoolExecutor(max_workers=6) as pool:
             list(pool.map(read, range(12)))  # warm caches before measuring
@@ -197,7 +202,7 @@ def main() -> None:
             pool_probe.phase = phase
             uploads = [pool.submit(upload, i) for i in range(2)]
             concurrent = list(pool.map(read, range(40)))
-            upload_seconds = [future.result() for future in uploads]
+            upload_results = [future.result() for future in uploads]
 
     def p95(values):
         return statistics.quantiles(values, n=100)[94]
@@ -219,7 +224,8 @@ def main() -> None:
         "pool_queue_wait": pool_probe.summary(),
         "read_p95_seconds": p95(baseline),
         "concurrent_read_p95_seconds": p95(concurrent),
-        "upload_seconds": upload_seconds,
+        "upload_seconds": [seconds for seconds, _ in upload_results],
+        "upload_busy_responses": sum(retries for _, retries in upload_results),
         "route_p95_seconds": {
             phase: {
                 route: p95([elapsed for stage, path, elapsed in samples if stage == phase and path == route])

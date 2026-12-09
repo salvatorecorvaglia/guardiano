@@ -413,7 +413,9 @@ def test_integration_api(client, auth, db, asset):
     assert db.get(Integration, iid).secret_encrypted != stored
 
     assert client.delete(f"/api/v1/integrations/{iid}", headers=auth["admin"]).status_code == 204
-    entries = db.scalars(select(AuditLog).where(AuditLog.action.startswith("integration."))).all()
+    entries = db.scalars(
+        select(AuditLog).where(AuditLog.action.startswith("integration.")).order_by(AuditLog.id)
+    ).all()
     assert [e.action for e in entries] == ["integration.create", "integration.update", "integration.delete"]
     # No token, in any form, in the audit log.
     assert "ghp_" not in json.dumps([e.changes for e in entries])

@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { api, buildQuery, endSession, refreshSession, setAccessToken, setSessionExpiredHandler } from "./client";
+import { api, buildQuery, download, endSession, refreshSession, setAccessToken, setSessionExpiredHandler } from "./client";
 
 const json = (status: number, body: unknown) =>
   new Response(JSON.stringify(body), { status, headers: { "Content-Type": "application/json" } });
@@ -135,5 +135,46 @@ describe("refresh coordination", () => {
     await api("/findings");
     expect(fetchMock.mock.calls[1][0]).toBe("/api/v1/auth/logout");
     expect(fetchMock.mock.calls[2][1].headers.Authorization).toBeUndefined();
+  });
+});
+
+describe("streaming downloads", () => {
+  it("writes chunks to the chosen file without buffering the response as a Blob", async () => {
+    const chunkSize = 64 * 1024;
+    let remaining = 1024;
+    let total = 0;
+    let largest = 0;
+    const body = new ReadableStream<Uint8Array>({
+      pull(controller) {
+        if (remaining-- === 0) controller.close();
+        else controller.enqueue(new Uint8Array(chunkSize));
+      },
+    });
+    const close = vi.fn();
+    const response = new Response(body);
+    const blob = vi.spyOn(response, "blob");
+    const picker = vi.fn().mockResolvedValue({
+      createWritable: async () => new WritableStream<Uint8Array>({
+        write(chunk) { total += chunk.byteLength; largest = Math.max(largest, chunk.byteLength); },
+        close,
+      }),
+    });
+    vi.stubGlobal("showSaveFilePicker", picker);
+    vi.stubGlobal("fetch", vi.fn().mockResolvedValue(response));
+
+    await download("/findings/export.csv", {}, "findings.csv", true);
+    expect(picker).toHaveBeenCalledWith({ suggestedName: "findings.csv" });
+    expect(total).toBe(64 * 1024 * 1024);
+    expect(largest).toBe(chunkSize);
+    expect(close).toHaveBeenCalledOnce();
+    expect(blob).not.toHaveBeenCalled();
+  });
+
+  it("does not fetch an export after the save dialog is cancelled", async () => {
+    vi.stubGlobal("showSaveFilePicker", vi.fn().mockRejectedValue(new DOMException("Cancelled", "AbortError")));
+    const fetch = vi.fn();
+    vi.stubGlobal("fetch", fetch);
+    await download("/findings/export.csv", {}, "findings.csv", true);
+    expect(fetch).not.toHaveBeenCalled();
   });
 });

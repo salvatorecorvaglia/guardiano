@@ -8,12 +8,14 @@ from sqlalchemy import delete, or_, select
 from sqlalchemy.orm import Session, selectinload
 
 from app.core.config import settings
+from app.core.crypto import decrypt
 from app.models import (
     Asset,
     Finding,
     FindingLink,
     Integration,
     Job,
+    PasswordReset,
     ReportSchedule,
     Scan,
     User,
@@ -221,7 +223,19 @@ def send_email(db: Session, payload: dict[str, Any]) -> None:
                 return
             message = reports.build(db, schedule, user)
         payload = message.as_payload(user.email)
-    elif kind != "password_reset":
+    elif kind == "password_reset":
+        reset_id = payload.get("reset_id")
+        if reset_id is None:
+            return
+        reset = db.get(PasswordReset, reset_id)
+        now = utcnow()
+        if reset is None or reset.used_at is not None or reset.expires_at <= now or not reset.user.is_active:
+            return
+        minutes = max(1, int((reset.expires_at - now).total_seconds() // 60))
+        message = email.password_reset(decrypt(payload["encrypted_token"]), minutes)
+        payload = message.as_payload(reset.user.email)
+        jobs.commit_owned(db)
+    else:
         # Pre-upgrade message bodies have no resource references with which to recheck access.
         log.warning("discarding legacy email without authorization context")
         return

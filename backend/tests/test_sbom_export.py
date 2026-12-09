@@ -113,3 +113,14 @@ def test_an_asset_you_cannot_see_has_no_sbom(client, auth, db, asset):
     db.commit()
     assert client.get(f"/api/v1/assets/{asset.id}/sbom", headers=auth["viewer"]).status_code == 404
     assert client.get(f"/api/v1/assets/{asset.id}/sbom", headers=auth["admin"]).status_code == 200
+
+
+def test_unicode_asset_download_headers(client, db, auth):
+    asset = Asset(name="東京")
+    db.add(asset)
+    db.commit()
+
+    for export in ("sbom", "vex"):
+        response = client.get(f"/api/v1/assets/{asset.id}/{export}", headers=auth["viewer"])
+        assert response.status_code == 200
+        assert "filename*=UTF-8''%E6%9D%B1%E4%BA%AC" in response.headers["content-disposition"]

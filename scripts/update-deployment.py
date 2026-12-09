@@ -263,7 +263,13 @@ class Deployment:
                 operations.backup(
                     self.args.env_file, self.args.archive, self.args.key_file
                 )
-                operations.restore_drill(self.args.archive, self.args.key_file)
+                operations.restore_drill(
+                    self.args.archive,
+                    self.args.key_file,
+                    self.args.env_file,
+                    application_check=True,
+                    backend_image=target["backend"],
+                )
             self.override(target)
             self.up()
             if APP == "guardiano":

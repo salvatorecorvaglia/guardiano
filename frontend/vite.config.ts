@@ -5,7 +5,28 @@ import { defineConfig } from "vite";
 const apiTarget = process.env.VITE_API_PROXY ?? "http://localhost:8000";
 
 export default defineConfig({
-  plugins: [react()],
+  plugins: [
+    react(),
+    {
+      name: "guardiano-lazy-charts",
+      apply: "build",
+      generateBundle(_options, bundle) {
+        const visited = new Set<string>();
+        const visit = (name: string) => {
+          const chunk = bundle[name];
+          if (visited.has(name) || chunk?.type !== "chunk") return;
+          visited.add(name);
+          if (Object.keys(chunk.modules).some((id) => id.replaceAll("\\", "/").includes("/recharts/"))) {
+            this.error("Chart modules must be loaded through lazy routes");
+          }
+          chunk.imports.forEach(visit);
+        };
+        for (const chunk of Object.values(bundle)) {
+          if (chunk.type === "chunk" && chunk.isEntry) visit(chunk.fileName);
+        }
+      },
+    },
+  ],
   server: {
     proxy: {
       "/api": { target: apiTarget, changeOrigin: true },
@@ -20,20 +41,5 @@ export default defineConfig({
     // Keep hashed bundles out of "/assets/", which is an SPA route (see nginx/default.conf.template).
     assetsDir: "static",
     sourcemap: false,
-    chunkSizeWarningLimit: 900,
-    rollupOptions: {
-      output: {
-        // Listed by package path rather than as `charts: ["recharts"]`: the object form also pulls
-        // recharts' dependencies into the chunk, and one of them (clsx) is used by the layout too, so
-        // every page -- the sign-in page included -- preloaded all 100 KB of charting to get it.
-        manualChunks(id) {
-          // clsx is named here because recharts imports it too: left unassigned, Rollup puts it in
-          // the charts chunk, and the layout's import of it preloads charting on every page.
-          if (/node_modules\/(react|react-dom|react-router|react-router-dom|scheduler|clsx)\//.test(id)) return "react";
-          if (/node_modules\/(recharts|recharts-scale|react-smooth|victory-vendor|d3-[a-z-]+|decimal\.js-light)\//.test(id))
-            return "charts";
-        },
-      },
-    },
   },
 });

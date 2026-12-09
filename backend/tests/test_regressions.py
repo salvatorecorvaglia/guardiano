@@ -2,6 +2,7 @@
 
 import json
 import threading
+from datetime import UTC, datetime
 
 import pytest
 from sqlalchemy import select, text
@@ -307,6 +308,15 @@ def test_password_change_revokes_old_access_tokens(client, auth):
     assert client.get("/api/v1/auth/me", headers=old).status_code == 401
 
 
+def test_logout_revokes_only_the_current_access_token_family(client, users):
+    credentials = {"email": users["viewer"].email, "password": PASSWORD}
+    original = client.post("/api/v1/auth/login", json=credentials).json()["access_token"]
+    current = client.post("/api/v1/auth/login", json=credentials).json()["access_token"]
+    assert client.post("/api/v1/auth/logout").status_code == 204
+    assert client.get("/api/v1/auth/me", headers={"Authorization": f"Bearer {current}"}).status_code == 401
+    assert client.get("/api/v1/auth/me", headers={"Authorization": f"Bearer {original}"}).status_code == 200
+
+
 def test_logout_all_revokes_access_and_refresh(client, auth):
     headers = auth["viewer"]  # the client's refresh cookie belongs to the last login (viewer)
     assert client.post("/api/v1/auth/logout-all", headers=headers).status_code == 204
@@ -333,7 +343,8 @@ def test_risk_acceptance_expiry_must_be_future(client, auth, db, asset):
         headers=auth["manager"],
         json={**body, "risk_accepted_until": "2099-01-01T00:00:00"},
     )
-    assert r.status_code == 200 and r.json()["risk_accepted_until"].startswith("2099-01-01T00:00:00")
+    assert r.status_code == 200
+    assert datetime.fromisoformat(r.json()["risk_accepted_until"]) == datetime(2099, 1, 1, tzinfo=UTC)
 
 
 def test_expire_risk_acceptances(db, asset):

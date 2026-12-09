@@ -19,7 +19,29 @@ from app.services.scope import Scope
 router = APIRouter(prefix="/scans", tags=["scans"])
 
 
-@router.post("", response_model=ScanOut, status_code=status.HTTP_201_CREATED)
+@router.post(
+    "",
+    response_model=ScanOut,
+    status_code=status.HTTP_201_CREATED,
+    responses={
+        503: {
+            "description": "Ingest admission unavailable. Retry only when code is ingest_busy.",
+            "headers": {"Retry-After": {"schema": {"type": "integer"}}},
+            "content": {
+                "application/json": {
+                    "schema": {
+                        "type": "object",
+                        "required": ["detail", "code"],
+                        "properties": {
+                            "detail": {"type": "string"},
+                            "code": {"type": "string", "enum": ["ingest_busy"]},
+                        },
+                    }
+                }
+            },
+        }
+    },
+)
 @limiter.limit(
     lambda: settings.ingest_rate_limit or "1/second",
     key_func=credential_key,
@@ -60,16 +82,15 @@ def upload_scan(
         if asset is None or not scope.owns(asset):
             raise HTTPException(status.HTTP_404_NOT_FOUND, "Asset not found")
     elif asset_name and asset_name.strip():
-        asset = get_or_create_asset(db, asset_name, scope)
+        asset = get_or_create_asset(db, asset_name, scope, wait=False)
     else:
         raise HTTPException(422, "Provide asset_id or asset_name")
 
-    raw = _read_limited(file)
     is_api = getattr(request.state, "via_token", False)
     try:
         scan = ingest_report(
             db,
-            raw,
+            lambda: _read_limited(file),
             asset,
             user,
             IngestOptions(
@@ -175,8 +196,11 @@ def scan_diff(
     if scan.source == "preview":
         raise HTTPException(422, "A preview scan reports no stored findings; read its 'preview' instead")
     base = _scan(db, against, scope) if against is not None else previous_scan(db, scan)
-    if base is not None and base.asset_id != scan.asset_id:
-        raise HTTPException(422, "Both scans must belong to the same asset")
+    if base is not None:
+        if base.asset_id != scan.asset_id:
+            raise HTTPException(422, "Both scans must belong to the same asset")
+        if base.source == "preview":
+            raise HTTPException(422, "A preview cannot be used as a comparison baseline")
 
     def ids(s: Scan | None):
         return select(FindingScan.finding_id).where(FindingScan.scan_id == (s.id if s else -1))

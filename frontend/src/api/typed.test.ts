@@ -22,5 +22,7 @@ it("serializes multipart values and leaves absent fields out", async () => {
 });
 it("uses generated export routes and query parameters for downloads", async () => {
   await download("/api/v1/assets/{asset_id}/sbom", { params: { asset_id: 5 }, query: { format: "spdx" } }, "inventory.json");
-  expect(transport.download).toHaveBeenCalledWith("/assets/5/sbom", { format: "spdx" }, "inventory.json");
+  expect(transport.download).toHaveBeenCalledWith("/assets/5/sbom", { format: "spdx" }, "inventory.json", false);
+  await download("/api/v1/findings/export.csv", { query: { sort: "-severity" } }, "findings.csv", true);
+  expect(transport.download).toHaveBeenCalledWith("/findings/export.csv", { sort: "-severity" }, "findings.csv", true);
 });

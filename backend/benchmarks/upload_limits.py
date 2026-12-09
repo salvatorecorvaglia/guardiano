@@ -15,7 +15,9 @@ import sys
 import tempfile
 import time
 import uuid
+from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
+from urllib.parse import urlsplit
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 os.environ["ENV"] = "test"
@@ -26,6 +28,20 @@ def serve(port, memory):
     from contextlib import asynccontextmanager
 
     import uvicorn
+    from starlette.datastructures import UploadFile
+    from starlette.formparsers import MultiPartParser
+
+    original_parse = MultiPartParser.parse
+    spooled = []
+
+    async def measure_spooling(parser):
+        form = await original_parse(parser)
+        report = form.get("file")
+        if isinstance(report, UploadFile) and report.file._rolled:
+            spooled.append(report.size)
+        return form
+
+    MultiPartParser.parse = measure_spooling
 
     from app.main import create_app
 
@@ -43,6 +59,7 @@ def serve(port, memory):
                     json.dumps(
                         {
                             "peak_rss_bytes": peak if sys.platform == "darwin" else peak * 1024,
+                            "multipart_spool_bytes_by_request": spooled,
                         }
                     )
                 )
@@ -57,12 +74,20 @@ def main():
     parser.add_argument("--serve", action="store_true")
     parser.add_argument("--port", type=int)
     parser.add_argument("--memory", type=Path)
+    parser.add_argument("--proxy-url", help="Local reverse proxy forwarding to --port")
     args = parser.parse_args()
     if args.serve:
         serve(args.port, args.memory)
         return
     if args.output is None:
         parser.error("--output is required")
+
+    if args.proxy_url and (
+        not args.port
+        or urlsplit(args.proxy_url).hostname not in ("localhost", "127.0.0.1", "::1")
+        or urlsplit(args.proxy_url).scheme not in ("http", "https")
+    ):
+        parser.error("--proxy-url requires a local HTTP(S) URL and --port")
 
     import httpx
     from sqlalchemy import create_engine, func, select, text
@@ -74,6 +99,7 @@ def main():
     from app.core.security import create_access_token, hash_password
     from app.core.testdb import validate_test_database
     from app.models import Asset, Finding, User
+    from app.services.ingestion import _LOCK_NAMESPACE
 
     validate_test_database(settings.database_url)
     url = make_url(settings.database_url)
@@ -127,7 +153,7 @@ def main():
         assert report.stat().st_size == settings.max_upload_bytes
         with socket.socket() as listener:
             listener.bind(("127.0.0.1", 0))
-            port = listener.getsockname()[1]
+            port = args.port or listener.getsockname()[1]
         timings = []
         with (directory / "server.log").open("wb") as log:
             process = subprocess.Popen(  # noqa: S603 -- this script and the active Python interpreter only
@@ -136,10 +162,12 @@ def main():
                 stderr=log,
             )
             try:
-                with httpx.Client(base_url=f"http://127.0.0.1:{port}", timeout=600) as client:
+                with httpx.Client(
+                    base_url=args.proxy_url or f"http://127.0.0.1:{port}", timeout=600
+                ) as client:
                     for _ in range(100):
                         try:
-                            if client.get("/healthz").is_success:
+                            if httpx.get(f"http://127.0.0.1:{port}/healthz", timeout=1).is_success:
                                 break
                         except httpx.TransportError:
                             pass
@@ -164,6 +192,28 @@ def main():
                         expected = "new_count" if run == 0 else "duplicate_count"
                         assert counts[expected] == settings.max_report_findings, counts
                         timings.append(time.perf_counter() - started)
+
+                    def rejected_upload():
+                        started = time.perf_counter()
+                        with report.open("rb") as source:
+                            response = client.post(
+                                "/api/v1/scans",
+                                headers={"Authorization": f"Bearer {token}"},
+                                data={"asset_id": asset_id},
+                                files={"file": ("limit.json", source, "application/json")},
+                            )
+                        assert response.status_code == 503 and response.json()["code"] == "ingest_busy"
+                        return time.perf_counter() - started
+
+                    with SessionLocal() as db:
+                        db.execute(
+                            text("SELECT pg_advisory_xact_lock(:namespace, :asset)"),
+                            {"namespace": _LOCK_NAMESPACE, "asset": asset_id},
+                        )
+                        with ThreadPoolExecutor(max_workers=2) as pool:
+                            rejections = [pool.submit(rejected_upload) for _ in range(2)]
+                            rejection_seconds = [future.result() for future in rejections]
+
             finally:
                 process.terminate()
                 process.wait(timeout=30)
@@ -171,12 +221,13 @@ def main():
             count = db.scalar(select(func.count()).select_from(Finding).where(Finding.asset_id == asset_id))
         assert count == settings.max_report_findings
         result = {
-            "transport": "HTTP multipart to separate uvicorn process",
+            "transport": "local reverse proxy" if args.proxy_url else "direct HTTP multipart to uvicorn",
             "worker_processes": 1,
             "report_bytes": report.stat().st_size,
             "findings": count,
             "uploads": len(timings),
             "upload_seconds": timings,
+            "concurrent_rejection_seconds": rejection_seconds,
             **json.loads(memory.read_text()),
             "client_memory_excluded": True,
         }

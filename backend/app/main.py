@@ -38,7 +38,7 @@ from app.core.config import settings
 from app.core.logging import configure_logging, request_id_ctx
 from app.core.ratelimit import limiter
 from app.services import metrics
-from app.services.errors import DomainError
+from app.services.errors import DomainError, IngestBusy
 
 configure_logging(settings.log_level, settings.log_json)
 log = logging.getLogger("guardiano.http")
@@ -73,6 +73,12 @@ def create_app() -> FastAPI:
 
     @app.exception_handler(DomainError)
     async def domain_error(_: Request, exc: DomainError) -> JSONResponse:
+        if isinstance(exc, IngestBusy):
+            return JSONResponse(
+                {"detail": exc.detail, "code": "ingest_busy"},
+                status_code=503,
+                headers={"Retry-After": str(exc.retry_after)},
+            )
         return JSONResponse({"detail": exc.detail}, status_code=exc.status_code)
 
     if settings.cors_origins:

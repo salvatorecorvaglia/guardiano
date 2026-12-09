@@ -217,3 +217,20 @@ def test_nothing_is_recorded_while_the_endpoint_is_off(client, db, auth):
 def test_label_values_are_escaped():
     metrics.counter("weird_total", "help", label='a"b\\c')
     assert 'weird_total{label="a\\"b\\\\c"} 1' in metrics.render([])
+
+
+def test_queue_lag_excludes_future_retries_and_tracks_running_time(client, on, db):
+    from datetime import timedelta
+
+    now = utcnow()
+    waiting = enqueue(db, "retry", run_after=now + timedelta(minutes=10))
+    waiting.created_at = now - timedelta(hours=1)
+    running = enqueue(db, "delivery")
+    running.status = "running"
+    running.started_at = now - timedelta(minutes=10)
+    running.locked_at = now
+    db.commit()
+
+    samples = parse(client.get("/metrics").text)
+    assert samples["guardiano_job_oldest_queued_seconds"] == 0
+    assert samples["guardiano_job_longest_running_seconds"] >= 599

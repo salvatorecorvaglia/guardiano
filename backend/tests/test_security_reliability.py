@@ -276,3 +276,57 @@ def test_job_lease_is_renewed_during_long_handler(db, monkeypatch):
         assert execution.result(timeout=5)
     db.refresh(queued)
     assert queued.status == jobs.DONE
+
+
+def test_parallel_team_replacements_leave_one_complete_membership(client, auth, db, users, monkeypatch):
+    from app.api.v1 import teams
+
+    team = Team(name="concurrent-team")
+    db.add(team)
+    db.commit()
+    replacements = [[users["viewer"].id], [users["analyst"].id, users["manager"].id]]
+    enter = threading.Barrier(2)
+    original = teams._get
+
+    def synchronize(session, team_id, **kwargs):
+        enter.wait(timeout=10)
+        return original(session, team_id, **kwargs)
+
+    monkeypatch.setattr(teams, "_get", synchronize)
+
+    def replace(members):
+        return client.put(
+            f"/api/v1/teams/{team.id}/members", json={"user_ids": members}, headers=auth["admin"]
+        )
+
+    with ThreadPoolExecutor(max_workers=2) as pool:
+        responses = list(pool.map(replace, replacements))
+    assert [response.status_code for response in responses] == [200, 200]
+    db.refresh(team)
+    assert sorted(member.id for member in team.members) in [sorted(ids) for ids in replacements]
+
+
+def test_parallel_logout_all_advances_the_session_version_twice(client, auth, db, users, monkeypatch):
+    from sqlalchemy.orm import Session
+
+    user = users["viewer"]
+    initial_version = user.token_version
+    enter = threading.Barrier(2)
+    original = Session.refresh
+
+    def synchronize(session, instance, *args, **kwargs):
+        if isinstance(instance, User) and instance.id == user.id and kwargs.get("with_for_update"):
+            enter.wait(timeout=10)
+        return original(session, instance, *args, **kwargs)
+
+    monkeypatch.setattr(Session, "refresh", synchronize)
+
+    def logout(_):
+        return client.post("/api/v1/auth/logout-all", headers=auth["viewer"])
+
+    with ThreadPoolExecutor(max_workers=2) as pool:
+        responses = list(pool.map(logout, range(2)))
+    assert [response.status_code for response in responses] == [204, 204]
+    db.refresh(user)
+    assert user.token_version == initial_version + 2
+    assert client.get("/api/v1/auth/me", headers=auth["viewer"]).status_code == 401

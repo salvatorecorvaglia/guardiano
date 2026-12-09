@@ -67,11 +67,8 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   }, [applySession]);
 
   const logout = useCallback(async () => {
-    try {
-      await endSession();
-    } finally {
-      clear();
-    }
+    await endSession();
+    clear();
   }, [clear]);
 
   const can = useCallback((min: Role) => !!user && RANK[user.role] >= RANK[min], [user]);

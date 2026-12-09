@@ -9,7 +9,7 @@ from sqlalchemy.orm import Session, joinedload
 from app.core.config import settings
 from app.core.db import get_db
 from app.core.security import TOKEN_PREFIX, decode_token, hash_api_token
-from app.models import ApiToken, User
+from app.models import ApiToken, RefreshSession, User
 from app.models.base import utcnow
 from app.models.enums import ROLE_RANK, Role, TokenScope
 from app.services.scope import Scope, scope_for
@@ -64,7 +64,22 @@ def get_principal(
         raise _unauthorized("Invalid or expired session")
     if not settings.local_login and not payload.get("sso"):
         raise _unauthorized("This server requires single sign-on")
-    user = db.get(User, int(payload["sub"]))
+    user_id = int(payload["sub"])
+    if session_id := payload.get("sid"):
+        user = db.scalar(
+            select(User)
+            .join(RefreshSession, RefreshSession.user_id == User.id)
+            .where(
+                User.id == user_id,
+                RefreshSession.id == session_id,
+                RefreshSession.revoked_at.is_(None),
+                RefreshSession.expires_at > utcnow(),
+            )
+        )
+        if user is None:
+            raise _unauthorized("Session was revoked")
+    else:
+        user = db.get(User, user_id)
     if user is None or not user.is_active:
         raise _unauthorized("User is disabled")
     # token_version is bumped on password/role changes and "sign out everywhere".

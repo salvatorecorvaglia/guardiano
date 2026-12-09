@@ -106,7 +106,7 @@ def update_user(
     db: Session = Depends(get_db),
 ):
     db.execute(text("SELECT pg_advisory_xact_lock(26468, 1)"))
-    user = db.get(User, user_id, populate_existing=True)
+    user = db.get(User, user_id, populate_existing=True, with_for_update=True)
     if user is None:
         raise HTTPException(status.HTTP_404_NOT_FOUND, "User not found")
     demoting = body.role is not None and body.role != Role.admin and user.role == Role.admin.value
@@ -148,7 +148,7 @@ def delete_user(
     user_id: int, request: Request, admin: User = Depends(admin_only), db: Session = Depends(get_db)
 ):
     db.execute(text("SELECT pg_advisory_xact_lock(26468, 1)"))
-    user = db.get(User, user_id, populate_existing=True)
+    user = db.get(User, user_id, populate_existing=True, with_for_update=True)
     if user is None:
         raise HTTPException(status.HTTP_404_NOT_FOUND, "User not found")
     if user.id == admin.id:

@@ -14,6 +14,7 @@ from app.services.dedup import normalize_path
 from app.services.scan_context import ScanContext
 from app.services.scan_events import _EVENT_CAP, _emit_scan_events
 from app.services.scan_report import _new_finding, reconcile_tools, reopen_reason, reported_severity
+from app.services.scope import scope_for
 from app.services.serializers import finding_payload
 
 log = logging.getLogger(__name__)
@@ -52,7 +53,7 @@ def apply_findings(db: Session, context: ScanContext) -> AppliedFindings:
     batch, sources = context.prepared.findings.by_key, context.prepared.findings.sources
     existing, moved = context.existing, context.moved
     assignee = db.get(User, asset.default_assignee_id) if asset.default_assignee_id else None
-    if assignee is not None and not assignee.is_active:
+    if assignee is not None and (not assignee.is_active or not scope_for(db, assignee).owns(asset)):
         assignee = None
     new_count = dup_count = reopened = 0
     new_by_severity: Counter[str] = Counter()
@@ -197,7 +198,8 @@ def resolve_missing(db: Session, context: ScanContext) -> int:
         log.warning("scan %s: empty report, close_missing skipped (pass allow_empty to override)", scan.id)
     elif opts.close_missing:
         stale = db.scalars(
-            select(Finding).where(
+            select(Finding)
+            .where(
                 Finding.asset_id == asset.id,
                 # Every type the run looked for, so a Trivy run with no misconfigurations left still
                 # resolves the ones it reported before.
@@ -207,35 +209,38 @@ def resolve_missing(db: Session, context: ScanContext) -> int:
                 Finding.last_scan_id.is_distinct_from(scan.id),
                 Finding.first_seen_at <= now,
             )
-        ).all()
-        for f in stale:
-            gone = [t for t in f.tools if t in report_tools]
-            remaining = [t for t in f.tools if t not in report_tools]
-            if remaining:
-                # Another scanner still reports it: drop only this tool instead of resolving.
-                f.tools = remaining
-                db.add(
-                    FindingEvent(
-                        finding=f,
-                        event=EventType.no_longer_reported.value,
-                        comment=f"No longer reported by {', '.join(gone)} (scan #{scan.id}); "
-                        f"still reported by {', '.join(remaining)}",
-                        scan_id=scan.id,
-                        created_at=now,
+            .execution_options(yield_per=_PERSIST_CHUNK)
+        )
+        for stale_batch in stale.partitions():
+            for f in stale_batch:
+                gone = [t for t in f.tools if t in report_tools]
+                remaining = [t for t in f.tools if t not in report_tools]
+                if remaining:
+                    # Another scanner still reports it: drop only this tool instead of resolving.
+                    f.tools = remaining
+                    db.add(
+                        FindingEvent(
+                            finding=f,
+                            event=EventType.no_longer_reported.value,
+                            comment=f"No longer reported by {', '.join(gone)} (scan #{scan.id}); "
+                            f"still reported by {', '.join(remaining)}",
+                            scan_id=scan.id,
+                            created_at=now,
+                        )
                     )
+                    continue
+                lifecycle.set_status(
+                    db,
+                    f,
+                    Status.resolved,
+                    actor=None,
+                    justification=f"Not detected by {', '.join(gone)} in scan #{scan.id}",
+                    event=EventType.auto_resolved,
+                    scan_id=scan.id,
+                    now=now,
                 )
-                continue
-            lifecycle.set_status(
-                db,
-                f,
-                Status.resolved,
-                actor=None,
-                justification=f"Not detected by {', '.join(gone)} in scan #{scan.id}",
-                event=EventType.auto_resolved,
-                scan_id=scan.id,
-                now=now,
-            )
-            auto_resolved += 1
+                auto_resolved += 1
+            db.flush()
 
     return auto_resolved
 

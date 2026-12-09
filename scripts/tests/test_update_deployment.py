@@ -174,7 +174,13 @@ class DeploymentTests(unittest.TestCase):
         self.operations.backup.assert_called_once_with(
             "test.env", "backup.enc", "backup.key"
         )
-        self.operations.restore_drill.assert_called_once()
+        self.operations.restore_drill.assert_called_once_with(
+            "backup.enc",
+            "backup.key",
+            "test.env",
+            application_check=True,
+            backend_image="sha256:" + "b" * 64,
+        )
         self.assertEqual(self.deployment.up.call_count, 1)
         self.assertTrue(any("stop" in call.args[0] for call in self.run.call_args_list))
 

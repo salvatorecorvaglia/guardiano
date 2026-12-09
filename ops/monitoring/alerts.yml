@@ -19,6 +19,12 @@ groups:
         labels: {severity: warning}
         annotations:
           summary: Guardiano job queue is delayed
+      - alert: GuardianoJobRunningLong
+        expr: guardiano_job_longest_running_seconds > 900
+        for: 5m
+        labels: {severity: warning}
+        annotations:
+          summary: A Guardiano job has been running for an extended period
       - alert: GuardianoHostDiskLow
         expr: node_filesystem_avail_bytes{mountpoint="/",fstype!="tmpfs"} / node_filesystem_size_bytes{mountpoint="/",fstype!="tmpfs"} < 0.15
         for: 10m

@@ -9,6 +9,7 @@ from sqlalchemy import select
 from app.core.config import settings
 from app.models import Asset, AuditLog, Finding, Job, PasswordReset, User
 from app.models.base import utcnow
+from app.schemas.admin import JobOut
 from app.services import email, jobs
 from app.services.ingestion import IngestOptions, ingest_report
 from tests.conftest import PASSWORD
@@ -203,7 +204,12 @@ def test_digest_only_runs_at_the_configured_hour(db, users, asset, smtp_on, monk
 def test_password_reset_end_to_end(client, db, users, smtp_on):
     r = client.post("/api/v1/auth/forgot-password", json={"email": "Viewer@test.io"})
     assert r.status_code == 204
+    job = db.scalar(select(Job).where(Job.kind == email.SEND_JOB))
+    assert set(job.payload) == {"kind", "reset_id", "encrypted_token"}
+    assert JobOut.model_validate(job).payload == {}
     run_jobs()
+    db.refresh(job)
+    assert job.payload == {"kind": "password_reset"}
     (message,) = SENT
     assert message["to"] == "viewer@test.io"
 
@@ -237,7 +243,9 @@ def test_password_reset_end_to_end(client, db, users, smtp_on):
     )
     actions = [
         e.action
-        for e in db.scalars(select(AuditLog).where(AuditLog.action.startswith("auth.password_reset")))
+        for e in db.scalars(
+            select(AuditLog).where(AuditLog.action.startswith("auth.password_reset")).order_by(AuditLog.id)
+        )
     ]
     assert actions == ["auth.password_reset_requested", "auth.password_reset"]
 

@@ -22,11 +22,11 @@ worse than no record at all.
 import logging
 from datetime import datetime, timedelta
 
-from sqlalchemy import delete, func, select
+from sqlalchemy import String, cast, delete, func, select, update
 from sqlalchemy.orm import Session
 
 from app.core.config import settings
-from app.models import AuditLog, PasswordReset, Scan, WebhookDelivery
+from app.models import AuditLog, Job, PasswordReset, Scan, WebhookDelivery
 from app.models.base import utcnow
 from app.services import sessions
 from app.services.sbom import latest_inventory_scans
@@ -76,6 +76,30 @@ def prune_password_resets(
     """Bound each sweep's work; expired credentials have no remaining authentication value."""
     if batch_size < 1:
         raise ValueError("batch_size must be positive")
+    cutoff = now or utcnow()
+    usable = (
+        select(PasswordReset.id)
+        .where(
+            cast(PasswordReset.id, String) == Job.payload["reset_id"].astext,
+            PasswordReset.used_at.is_(None),
+            PasswordReset.expires_at > cutoff,
+        )
+        .exists()
+    )
+    scrub = (
+        select(Job.id)
+        .where(
+            Job.kind == "email.send",
+            Job.payload["kind"].astext == "password_reset",
+            Job.payload.has_key("encrypted_token"),  # noqa: W601
+            Job.status != "running",
+            ~usable,
+        )
+        .order_by(Job.id)
+        .limit(batch_size)
+        .with_for_update(skip_locked=True)
+    )
+    db.execute(update(Job).where(Job.id.in_(scrub)).values(payload={"kind": "password_reset"}))
     ids = (
         select(PasswordReset.id)
         .where(PasswordReset.expires_at <= (now or utcnow()))

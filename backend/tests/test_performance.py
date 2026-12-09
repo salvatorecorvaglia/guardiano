@@ -2,12 +2,14 @@
 
 import json
 import threading
+import time
 from concurrent.futures import ThreadPoolExecutor
 
 import pytest
 from sqlalchemy import create_engine, select, text
 from sqlalchemy.exc import OperationalError, TimeoutError
 from sqlalchemy.pool import QueuePool
+from starlette.formparsers import MultiPartParser
 
 from app.core.config import settings
 from app.core.db import SessionLocal
@@ -48,6 +50,56 @@ def test_pool_probe_observes_real_queue_wait_and_timeout():
             pass
     finally:
         engine.dispose()
+
+
+def test_http_upload_admission_does_not_read_contended_reports(
+    client, db, auth, monkeypatch, record_property
+):
+    hot, other = Asset(name="hot"), Asset(name="other")
+    db.add_all([hot, other])
+    db.commit()
+
+    from app.api.v1 import scans
+
+    reads = []
+    read = scans._read_limited
+
+    def track_read(file):
+        reads.append(file.filename)
+        return read(file)
+
+    original_parse = MultiPartParser.parse
+    spooled = []
+
+    async def record_spool(parser):
+        form = await original_parse(parser)
+        file = form.get("file")
+        if file is not None and file.file._rolled:
+            spooled.append(file.size)
+        return form
+
+    monkeypatch.setattr(MultiPartParser, "parse", record_spool)
+    monkeypatch.setattr(scans, "_read_limited", track_read)
+    db.execute(
+        text("SELECT pg_advisory_xact_lock(:namespace, :asset)"),
+        {"namespace": ingestion._LOCK_NAMESPACE, "asset": hot.id},
+    )
+    report = native(finding("new"), tool="A") + b" " * (2 * 1024 * 1024)
+    files = {"file": ("sample.json", report, "application/json")}
+    started = time.perf_counter()
+    response = client.post("/api/v1/scans", data={"asset_id": hot.id}, files=files, headers=auth["analyst"])
+    record_property("rejection_ms", round((time.perf_counter() - started) * 1000, 2))
+    record_property("multipart_spooled_bytes", sum(spooled))
+    assert spooled == [len(report)]
+    assert response.status_code == 503
+    assert response.json()["code"] == "ingest_busy"
+    assert response.headers["Retry-After"] == "2"
+    assert reads == []
+
+    response = client.post("/api/v1/scans", data={"asset_id": other.id}, files=files, headers=auth["analyst"])
+    assert response.status_code == 201
+    assert reads == ["sample.json"]
+    assert client.get("/api/v1/findings", headers=auth["analyst"]).status_code == 200
 
 
 @pytest.mark.parametrize("mode", ["matched", "resolution", "fingerprint"])
