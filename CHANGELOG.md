@@ -33,6 +33,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   scan response as an artifact.
 - Load chart code only on routes that use it and stream findings exports to
   disk where the browser supports a save-file picker.
+- Update TanStack Query to `5.108.7`, Lucide to `1.89.0`, Playwright to `1.65.2`, Vite to `8.4.2`, and Biome and its schema to `2.6.10`.
 
 ### Fixed
 
