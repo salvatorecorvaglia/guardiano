@@ -9,7 +9,7 @@ on:
   workflow_call:
     inputs:
       release:
-        description: Skip checks that depend on external vulnerability data
+        description: Build and verify release artifacts after branch CI has passed
         type: boolean
         default: false
 
@@ -22,6 +22,7 @@ concurrency:
 
 jobs:
   backend:
+    if: ${{ !inputs.release }}
     name: Backend
     runs-on: ubuntu-24.04
     timeout-minutes: 20
@@ -85,6 +86,7 @@ jobs:
           retention-days: 7
 
   frontend:
+    if: ${{ !inputs.release }}
     name: Frontend and browser tests
     runs-on: ubuntu-24.04
     container:
@@ -173,6 +175,7 @@ jobs:
         with:
           persist-credentials: false
       - name: Operational safety tests
+        if: ${{ !inputs.release }}
         run: python3 -m unittest discover -s scripts/tests -v
       - name: Validate Compose configuration
         run: docker compose config --quiet
@@ -180,6 +183,7 @@ jobs:
         run: docker compose build db backend frontend
 
       - name: Test with the production Python runtime
+        if: ${{ !inputs.release }}
         run: |
           docker build --build-arg INSTALL_DEV=true -t guardiano/backend-test:ci backend
           docker run --rm --entrypoint pytest -e ENV=test \
