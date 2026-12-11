@@ -89,16 +89,13 @@ jobs:
     if: ${{ !inputs.release }}
     name: Frontend and browser tests
     runs-on: ubuntu-24.04
-    container:
-      image: mcr.microsoft.com/playwright:v1.65.1-noble
-      options: --ipc=host
     timeout-minutes: 20
     defaults:
       run:
         working-directory: frontend
         shell: bash
     env:
-      BROWSER_DATABASE_URL: postgresql+psycopg://guardiano:guardiano@postgres:5432/guardiano_browser_test
+      BROWSER_DATABASE_URL: postgresql+psycopg://guardiano:guardiano@localhost:5432/guardiano_browser_test
     services:
       postgres:
         image: postgres:16-alpine
@@ -142,8 +139,6 @@ jobs:
         run: pnpm test
       - name: Production build
         run: pnpm build
-      - name: Restore hosted Python paths inside the container
-        run: ln -s /__t /opt/hostedtoolcache
       - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0
         with:
           python-version: '3.12'
@@ -154,8 +149,8 @@ jobs:
         run: |
           python -m venv .venv
           .venv/bin/python -m pip install --require-hashes -r requirements-dev.lock
-      - name: Check Playwright matches the browser image
-        run: test "$(node -p 'require("@playwright/test/package.json").version')" = "1.65.1"
+      - name: Install Chromium for the locked Playwright version
+        run: pnpm exec playwright install --with-deps chromium
       - name: Browser and accessibility tests
         run: pnpm test:browser
       - name: Retain failed browser traces
@@ -186,9 +181,10 @@ jobs:
         if: ${{ !inputs.release }}
         run: |
           docker build --build-arg INSTALL_DEV=true -t guardiano/backend-test:ci backend
-          docker run --rm --entrypoint pytest -e ENV=test \
+          docker run --rm --entrypoint python -e ENV=test \
             -v "$PWD/backend/tests:/app/tests:ro" -v "$PWD/backend/benchmarks:/app/benchmarks:ro" \
-            guardiano/backend-test:ci -m no_database -p no:cacheprovider
+            -v "$PWD/backend/check_coverage.py:/app/check_coverage.py:ro" \
+            guardiano/backend-test:ci -m pytest -m no_database -p no:cacheprovider
 
       - name: Audit production container images
         if: ${{ !inputs.release }}
