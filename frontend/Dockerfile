@@ -22,6 +22,8 @@ USER root
 RUN apk del --no-network \
       nginx-module-geoip nginx-module-image-filter nginx-module-njs nginx-module-xslt \
     && apk add --no-cache \
+      'busybox>=1.37.0-r32' 'busybox-binsh>=1.37.0-r32' 'ssl_client>=1.37.0-r32' \
+      'libcrypto3>=3.5.10-r0' 'libssl3>=3.5.10-r0' \
       'nginx>=1.30.7-r0' \
       'brotli-libs>=1.2.1-r0' \
       'curl>=8.23.0-r0' \

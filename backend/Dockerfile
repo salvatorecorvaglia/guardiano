@@ -22,7 +22,10 @@ ENV PYTHONDONTWRITEBYTECODE=1 \
 # client address it yields is what the login rate limit and the audit log are keyed on, so trusting
 # every peer would let anyone who reaches this container directly forge both. The bundled stack
 # widens it in docker-compose.yml, where nginx overwrites the header with the real peer address.
-RUN apk add --no-cache 'krb5-libs>=1.22.3-r0'
+RUN apk add --no-cache \
+      'busybox>=1.37.0-r32' 'busybox-binsh>=1.37.0-r32' 'ssl_client>=1.37.0-r32' \
+      'libcrypto3>=3.5.10-r0' 'libssl3>=3.5.10-r0' \
+      'sqlite-libs>=3.54.1-r0' 'krb5-libs>=1.22.3-r0'
 # Installation tools and their vendored dependencies are unnecessary at runtime.
 # Remove both the global pip and ensurepip's bundled bootstrap wheel; the copied
 # application venv has already had its own pip removed in the builder.
