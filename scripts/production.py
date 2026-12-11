@@ -172,7 +172,9 @@ def restore_drill(archive, keyfile, env=None, application_check=False, *, backen
         stdout=subprocess.DEVNULL)
     try:
         for _ in range(60):
-            if subprocess.run(['docker', 'exec', name, 'pg_isready', '-U', 'postgres'],
+            # The initialization server listens only on a Unix socket.
+            if subprocess.run(['docker', 'exec', name, 'pg_isready', '-h', '127.0.0.1',
+                               '-U', 'postgres', '-d', 'restore_test'],
                               stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, check=False).returncode == 0:
                 break
             time.sleep(1)
