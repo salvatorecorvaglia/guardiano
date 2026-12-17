@@ -60,7 +60,8 @@ frontend/playwright/.cache/
 *.dump.enc.json
 *.dump.enc.partial
 
-# Local deployment update journal
+# Local runtime & deployment state
+/state/
 .update-state/
 
 # AI Tools & Agents
@@ -80,6 +81,8 @@ claude-settings.json
 .antigravitycli/
 .copilot/
 .codex/
+.agents/
+.opencode/
 .cagent/
 .cursor/
 .windsurf/

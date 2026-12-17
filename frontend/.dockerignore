@@ -1,3 +1,67 @@
-node_modules
-dist
-.vite
+# Keeps local secrets, caches, and test artifacts out of the frontend build context.
+
+.git/
+.github/
+
+# Dependencies & build output
+node_modules/
+.pnpm-store/
+dist/
+.vite/
+.vitest/
+.cache/
+coverage/
+*.tsbuildinfo
+
+# Test artifacts
+test-results/
+playwright-report/
+blob-report/
+playwright/.cache/
+
+# Local secrets & logs
+.env
+.env.*
+!.env.example
+!.env.*.example
+**/*.env
+*.log
+
+# IDE / Editor files
+.idea/
+.vscode/
+.zed/
+*.swp
+*.swo
+*~
+*.sublime-project
+*.sublime-workspace
+
+# OS files
+.DS_Store
+.DS_Store?
+._*
+Thumbs.db
+ehthumbs.db
+Desktop.ini
+.Spotlight-V100
+Trashes
+
+# AI tools & agents
+.openai/
+.chatgpt/
+.anthropic/
+.claude/
+.codex/
+.gemini/
+.copilot/
+.cursor/
+.windsurf/
+.cline/
+.agents/
+.cagent/
+gpt-config.json
+openai.config.json
+claude.config.json
+claude-settings.json
+CLAUDE.md
