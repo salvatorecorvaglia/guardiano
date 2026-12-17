@@ -7,6 +7,15 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Changed
+
+- Update Lucide to `1.94.0`, React Router to `7.18.8`, Playwright to `1.66.0`,
+  Vite to `8.4.4`, and Biome and its schema to `2.6.11`. Refresh the frontend
+  lockfile.
+- Raise the FastAPI pin to `0.168.1`, refresh the Python lockfiles including
+  Uvicorn `0.58.0` and Ruff `0.17.7`, and raise the database image
+  `krb5-libs` minimum to `1.22.4-r0`.
+
 ## [1.4.0] - 2026-12-11
 
 ### Added
