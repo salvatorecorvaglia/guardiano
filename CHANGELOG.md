@@ -15,6 +15,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Raise the FastAPI pin to `0.168.1`, refresh the Python lockfiles including
   Uvicorn `0.58.0` and Ruff `0.17.7`, and raise the database image
   `krb5-libs` minimum to `1.22.4-r0`.
+- Expand Git and Docker ignore rules to exclude local runtime and deployment
+  state, secrets, caches, test output, and agent tooling from commits and the
+  backend and frontend build contexts.
 
 ## [1.4.0] - 2026-12-11
 
