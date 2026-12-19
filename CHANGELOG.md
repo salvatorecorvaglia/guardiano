@@ -7,6 +7,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+
+- Add a GitHub Pages site with a walkthrough of the vulnerability management
+  workflow and instructions for running Guardiano locally.
+
 ### Changed
 
 - Update Lucide to `1.94.0`, React Router to `7.18.8`, Playwright to `1.66.0`,
