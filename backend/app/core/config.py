@@ -1,3 +1,4 @@
+import secrets
 from functools import lru_cache
 from typing import Annotated, Literal, get_args
 
@@ -5,7 +6,7 @@ from pydantic import Field, field_validator, model_validator
 from pydantic_settings import BaseSettings, NoDecode, SettingsConfigDict
 from sqlalchemy import URL
 
-DEFAULT_SECRET = "change-me-in-production-please-use-a-long-random-value"
+EXAMPLE_SECRET = "change-me-in-production-please-use-a-long-random-value"
 
 
 class Settings(BaseSettings):
@@ -21,12 +22,12 @@ class Settings(BaseSettings):
     postgres_port: int = 5432
     postgres_db: str = "guardiano"
     postgres_user: str = "guardiano"
-    postgres_password: str = "guardiano"
+    postgres_password: str | None = None
     # Per worker process: keep WEB_CONCURRENCY x (pool + overflow) below Postgres max_connections (100).
     db_pool_size: int = 5
     db_max_overflow: int = 5
 
-    secret_key: str = DEFAULT_SECRET
+    secret_key: str = ""
     access_token_ttl_minutes: int = 30
     refresh_token_ttl_days: int = 7
     cookie_secure: bool | None = None  # defaults to True in production
@@ -194,10 +195,13 @@ class Settings(BaseSettings):
                 port=self.postgres_port,
                 database=self.postgres_db,
             ).render_as_string(hide_password=False)
-        if self.env == "production" and (self.secret_key == DEFAULT_SECRET or len(self.secret_key) < 32):
+        if self.env == "production" and (self.secret_key == EXAMPLE_SECRET or len(self.secret_key) < 32):
             raise ValueError(
                 "SECRET_KEY must be set to a random value of at least 32 characters when ENV=production"
             )
+        if not self.secret_key or self.secret_key == EXAMPLE_SECRET:
+            # Standalone development only. Compose supplies a shared key across workers.
+            self.secret_key = secrets.token_urlsafe(32)
         if self.cookie_secure is None:
             self.cookie_secure = self.env == "production"
         # Refusing every way in would lock the installation out of itself.

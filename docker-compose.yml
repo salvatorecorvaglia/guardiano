@@ -1,5 +1,5 @@
 # Guardiano - local / single-host stack.
-#   cp .env.example .env && docker compose up --build   ->  http://localhost:8080
+#   Set POSTGRES_PASSWORD and SECRET_KEY in .env, then run docker compose up --build   ->  http://localhost:8080
 name: guardiano
 
 services:
@@ -12,7 +12,7 @@ services:
       PGDATA: /var/lib/postgresql/data
       POSTGRES_DB: ${POSTGRES_DB:-guardiano}
       POSTGRES_USER: ${POSTGRES_USER:-guardiano}
-      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-guardiano}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?Set POSTGRES_PASSWORD}
     volumes:
       - pgdata:/var/lib/postgresql/data
     ports:
@@ -36,8 +36,9 @@ services:
       POSTGRES_HOST: db
       POSTGRES_PORT: 5432
       POSTGRES_USER: ${POSTGRES_USER:-guardiano}
-      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-guardiano}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?Set POSTGRES_PASSWORD}
       POSTGRES_DB: ${POSTGRES_DB:-guardiano}
+      SECRET_KEY: ${SECRET_KEY:?Set SECRET_KEY}
       ENV: ${ENV:-development}
       WEB_CONCURRENCY: ${WEB_CONCURRENCY:-2}
       FORWARDED_ALLOW_IPS: ${FORWARDED_ALLOW_IPS:-*}
@@ -60,8 +61,9 @@ services:
       POSTGRES_HOST: db
       POSTGRES_PORT: 5432
       POSTGRES_USER: ${POSTGRES_USER:-guardiano}
-      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-guardiano}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?Set POSTGRES_PASSWORD}
       POSTGRES_DB: ${POSTGRES_DB:-guardiano}
+      SECRET_KEY: ${SECRET_KEY:?Set SECRET_KEY}
       ENV: ${ENV:-development}
     healthcheck:
       test: ["CMD", "python", "-c", "import os,sys,time; sys.exit(time.time() - os.path.getmtime('/tmp/guardiano-worker.heartbeat') > 120)"]

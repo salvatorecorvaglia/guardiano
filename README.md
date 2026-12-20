@@ -38,7 +38,10 @@
 Install Docker with the Compose plugin, then run these commands from the repository root:
 
 ```bash
-cp .env.example .env
+umask 077
+awk '!/^(POSTGRES_PASSWORD|SECRET_KEY)=/' .env.example > .env
+echo "POSTGRES_PASSWORD=$(openssl rand -hex 32)" >> .env
+echo "SECRET_KEY=$(openssl rand -hex 32)" >> .env
 docker compose up --build -d
 ```
 
@@ -185,7 +188,10 @@ cd backend
 python3 -m venv .venv
 source .venv/bin/activate
 python -m pip install --require-hashes -r requirements-dev.lock
-export DATABASE_URL=postgresql+psycopg://guardiano:guardiano@localhost:5432/guardiano
+# Use the hex credentials generated in Quick Start.
+export POSTGRES_PASSWORD="$(sed -n 's/^POSTGRES_PASSWORD=//p' ../.env)"
+export SECRET_KEY="$(sed -n 's/^SECRET_KEY=//p' ../.env)"
+export DATABASE_URL="postgresql+psycopg://guardiano:${POSTGRES_PASSWORD}@localhost:5432/guardiano"
 python -m app.cli init-db
 python -m app.cli create-admin admin@example.com
 uvicorn app.main:app --reload --port 8000

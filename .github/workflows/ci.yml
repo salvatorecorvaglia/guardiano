@@ -173,9 +173,9 @@ jobs:
         if: ${{ !inputs.release }}
         run: python3 -m unittest discover -s scripts/tests -v
       - name: Validate Compose configuration
-        run: docker compose config --quiet
+        run: docker compose --env-file .env.example config --quiet
       - name: Build production images
-        run: docker compose build db backend frontend
+        run: docker compose --env-file .env.example build db backend frontend
 
       - name: Test with the production Python runtime
         if: ${{ !inputs.release }}
@@ -242,5 +242,5 @@ jobs:
           if [ -f .env.production ]; then
             docker compose --env-file .env.production -f docker-compose.yml -f docker-compose.production.yml down -v
           else
-            docker compose -f docker-compose.yml down -v
+            docker compose --env-file .env.example -f docker-compose.yml down -v
           fi

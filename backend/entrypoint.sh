@@ -5,7 +5,10 @@ wait_for_db() {
   python - <<'PY'
 import sys, time
 from sqlalchemy import create_engine, text
-from app.core.config import settings
+from app.core.config import EXAMPLE_SECRET, settings
+import os
+if os.getenv("SECRET_KEY", "") in ("", EXAMPLE_SECRET):
+    sys.exit("Set a unique, persistent SECRET_KEY shared by the backend and worker")
 engine = create_engine(settings.database_url, pool_pre_ping=True)
 for attempt in range(60):
     try:
