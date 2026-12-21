@@ -1,4 +1,4 @@
-# Compose 2.24.4+: docker compose --env-file .env.production -f docker-compose.yml -f docker-compose.production.yml up -d
+# Compose 2.24.4+: docker compose --env-file .env.production -f compose.yaml -f compose.production.yaml up -d
 # Terminate HTTPS at a reverse proxy on this host; forward to 127.0.0.1:${HTTP_PORT:-8080}.
 services:
   db:

@@ -21,7 +21,7 @@ ENV PYTHONDONTWRITEBYTECODE=1 \
 # FORWARDED_ALLOW_IPS above decides whose X-Forwarded-For is believed. Loopback only by default: the
 # client address it yields is what the login rate limit and the audit log are keyed on, so trusting
 # every peer would let anyone who reaches this container directly forge both. The bundled stack
-# widens it in docker-compose.yml, where nginx overwrites the header with the real peer address.
+# widens it in compose.yaml, where nginx overwrites the header with the real peer address.
 RUN apk add --no-cache \
       'busybox>=1.37.0-r32' 'busybox-binsh>=1.37.0-r32' 'ssl_client>=1.37.0-r32' \
       'libcrypto3>=3.5.10-r0' 'libssl3>=3.5.10-r0' \

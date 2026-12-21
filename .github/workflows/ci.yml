@@ -207,7 +207,7 @@ jobs:
           HTTP_PORT=18080
           ENV
           python3 scripts/production.py --env-file .env.production preflight --allow-local-build
-          docker compose --env-file .env.production -f docker-compose.yml -f docker-compose.production.yml up -d --no-build --wait --wait-timeout 180
+          docker compose --env-file .env.production -f compose.yaml -f compose.production.yaml up -d --no-build --wait --wait-timeout 180
           python3 scripts/staging-smoke.py --env-file .env.production --url http://127.0.0.1:18080 --disposable-staging
           umask 077
           openssl rand -hex 32 > "$RUNNER_TEMP/backup.key"
@@ -234,13 +234,13 @@ jobs:
             echo 'No production env file was created; the stack never started.'
             exit 0
           fi
-          docker compose --env-file .env.production -f docker-compose.yml -f docker-compose.production.yml logs --tail 100
+          docker compose --env-file .env.production -f compose.yaml -f compose.production.yaml logs --tail 100
       - name: Clean up disposable production stack
         if: always()
         shell: bash
         run: |
           if [ -f .env.production ]; then
-            docker compose --env-file .env.production -f docker-compose.yml -f docker-compose.production.yml down -v
+            docker compose --env-file .env.production -f compose.yaml -f compose.production.yaml down -v
           else
-            docker compose --env-file .env.example -f docker-compose.yml down -v
+            docker compose --env-file .env.example -f compose.yaml down -v
           fi

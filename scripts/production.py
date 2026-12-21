@@ -25,7 +25,7 @@ def run(args, **kwargs):
 def compose(env):
     os.environ['GUARDIANO_ENV_FILE'] = str(Path(env).resolve())
     return ['docker', 'compose', '--env-file', str(Path(env).resolve()), '-f',
-            str(ROOT / 'docker-compose.yml'), '-f', str(ROOT / 'docker-compose.production.yml')]
+            str(ROOT / 'compose.yaml'), '-f', str(ROOT / 'compose.production.yaml')]
 
 
 def config(env):
