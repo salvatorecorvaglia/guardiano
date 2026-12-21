@@ -14,6 +14,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
+- Require Node.js `24.15.0` or later for the frontend.
+- Deploy the GitHub Pages site from `site/` with GitHub Actions.
 - Update Lucide to `1.94.0`, React Router to `7.18.8`, Playwright to `1.66.0`,
   Vite to `8.4.4`, and Biome and its schema to `2.6.11`. Refresh the frontend
   lockfile.
@@ -23,6 +25,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Expand Git and Docker ignore rules to exclude local runtime and deployment
   state, secrets, caches, test output, and agent tooling from commits and the
   backend and frontend build contexts.
+
+### Security
+
+- Require `POSTGRES_PASSWORD` and `SECRET_KEY` in Docker Compose. Reject the
+  example key and keys shorter than 32 characters in production. Generate a
+  random key for standalone development when no custom key is set.
 
 ## [1.4.0] - 2026-12-11
 
