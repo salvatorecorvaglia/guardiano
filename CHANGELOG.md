@@ -25,6 +25,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Expand Git and Docker ignore rules to exclude local runtime and deployment
   state, secrets, caches, test output, and agent tooling from commits and the
   backend and frontend build contexts.
+- Rename the Docker Compose files to `compose.yaml` and
+  `compose.production.yaml` and update workflows, deployment scripts, and
+  comments to use them.
 
 ### Security
 
