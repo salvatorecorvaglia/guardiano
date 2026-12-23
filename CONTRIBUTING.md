@@ -17,7 +17,7 @@ The UI is available at <http://localhost:8080>, the API under `/api`, and the in
 
 - Keep each pull request focused and explain the user-facing behavior it changes.
 - Add or update tests for behavior changes. Update documentation when commands, configuration, or behavior change.
-- Follow the existing Python style configured in [backend/pyproject.toml](backend/pyproject.toml) and the frontend style configured in [frontend/biome.json](frontend/biome.json).
+- Follow the existing Python style configured in [backend/pyproject.toml](backend/pyproject.toml) and the frontend style configured in [biome.json](biome.json).
 - If you change the API schema, regenerate both the checked-in OpenAPI document and TypeScript definitions:
 
   ```bash

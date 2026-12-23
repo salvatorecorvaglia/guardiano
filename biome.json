@@ -1,5 +1,5 @@
 {
-  "$schema": "https://biomejs.dev/schemas/2.6.11/schema.json",
+  "$schema": "https://biomejs.dev/schemas/2.6.12/schema.json",
   "vcs": {
     "enabled": true,
     "clientKind": "git",
@@ -7,9 +7,11 @@
   },
   "files": {
     "includes": [
-      "**",
-      "!!**/dist",
-      "!!**/public"
+      "biome.json",
+      "frontend/**",
+      "!!frontend/dist",
+      "!!frontend/public",
+      "!!**/node_modules"
     ]
   },
   "formatter": {
@@ -72,9 +74,9 @@
   "overrides": [
     {
       "includes": [
-        "src/pages/**",
-        "src/components/**",
-        "src/api/queries.ts"
+        "frontend/src/pages/**",
+        "frontend/src/components/**",
+        "frontend/src/api/queries.ts"
       ],
       "linter": {
         "rules": {
@@ -106,8 +108,8 @@
     },
     {
       "includes": [
-        "**/*.test.ts",
-        "**/*.test.tsx"
+        "frontend/**/*.test.ts",
+        "frontend/**/*.test.tsx"
       ],
       "linter": {
         "rules": {
