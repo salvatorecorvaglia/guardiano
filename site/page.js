@@ -16,7 +16,7 @@ document.addEventListener("keydown", (event) => {
 const preview = document.querySelector("#preview");
 const shot = preview.querySelector("img");
 const descriptions = {
-  dashboard: shot.alt,
+  overview: shot.alt,
   findings: "Findings filtered by severity, risk priority, and status",
   assets: "Asset inventory with owners, severity counts, and risk scores",
 };

@@ -22,7 +22,7 @@
 
 **Guardiano** is a self-hosted application vulnerability management platform. Import reports from your security scanners, bring findings into one inventory, and track triage, ownership, remediation, and accepted risk across applications and teams. It supports SAST, software composition analysis (SCA), infrastructure as code (IaC), and dynamic application security testing (DAST). Run your scanners separately, then upload their results through the web interface or API.
 
-![Guardiano dashboard](images/dashboard.png)
+![Guardiano dashboard](images/overview.png)
 
 ## Features ✨
 
