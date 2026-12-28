@@ -4,8 +4,8 @@
 export type Severity = "critical" | "high" | "medium" | "low" | "info";
 export type Status = "open" | "in_progress" | "false_positive" | "risk_accepted" | "resolved";
 export type ScanType = "sast" | "sca" | "iac" | "dast";
-export type Environment = "production" | "staging" | "development" | "test";
 export type Criticality = "low" | "medium" | "high" | "critical";
+export type Environment = "production" | "staging" | "development" | "test";
 export type AssetType = "repository" | "application" | "service" | "container";
 export type EventType =
   | "created"
@@ -24,8 +24,8 @@ export type EventType =
   | "acceptance_rejected";
 export type Role = "admin" | "manager" | "analyst" | "viewer";
 export type TokenScope = "ingest" | "read" | "triage";
-export type Input_Environment = "production" | "staging" | "development" | "test";
 export type Input_Criticality = "low" | "medium" | "high" | "critical";
+export type Input_Environment = "production" | "staging" | "development" | "test";
 export type Input_AssetType = "repository" | "application" | "service" | "container";
 export type Input_Severity = "critical" | "high" | "medium" | "low" | "info";
 export type Input_Status = "open" | "in_progress" | "false_positive" | "risk_accepted" | "resolved";
@@ -1880,7 +1880,7 @@ export interface AffectedFinding {
   url: string | null;
 }
 export interface AssetCreate {
-  criticality: "low" | "medium" | "high" | "critical";
+  criticality: Criticality;
   /**
    * New findings are assigned to this user
    */
@@ -1906,7 +1906,7 @@ export interface AssetCreate {
    * Restricts the asset to this team's members; null means everyone can see it
    */
   team_id?: number | null;
-  type: "repository" | "application" | "service" | "container";
+  type: AssetType;
 }
 export interface AssetSummary {
   created_at: string;
@@ -2480,7 +2480,9 @@ export interface HTTPValidationError {
   detail?: ValidationError[];
 }
 export interface ValidationError {
-  ctx?: {};
+  ctx?: {
+    [k: string]: never;
+  };
   input?: unknown;
   loc: (string | number)[];
   msg: string;
@@ -2754,7 +2756,7 @@ export interface NotificationPrefs {
   notify_on_assignment: boolean;
 }
 export interface NotificationPrefsUpdate {
-  digest_frequency?: ("off" | "daily" | "weekly") | null;
+  digest_frequency?: "off" | "daily" | "weekly" | null;
   notify_on_assignment?: boolean | null;
 }
 export interface OpenPoint {
@@ -3264,7 +3266,7 @@ export interface UserCreate {
   email: string;
   full_name: string;
   password: string;
-  role: "admin" | "manager" | "analyst" | "viewer";
+  role: Role;
 }
 export interface UserUpdate {
   full_name?: string | null;
@@ -3326,7 +3328,7 @@ export interface WebhookCreate {
   /**
    * Ignored by scan.completed, gate.failed and test events
    */
-  min_severity: "critical" | "high" | "medium" | "low" | "info";
+  min_severity: Severity;
   name: string;
   url: string;
 }
@@ -3378,7 +3380,7 @@ export interface WebhookUpdate {
         | "test"
       )[]
     | null;
-  format?: ("guardiano" | "slack" | "teams") | null;
+  format?: "guardiano" | "slack" | "teams" | null;
   min_severity?: Severity | null;
   name?: string | null;
   rotate_secret: boolean;
@@ -3387,7 +3389,7 @@ export interface WebhookUpdate {
 export interface OperationListRequestsApiV1AcceptanceRequestsGet {
   parameters: {
     query?: {
-      state?: ("pending" | "approved" | "rejected") | null;
+      state?: "pending" | "approved" | "rejected" | null;
       finding_id?: number | null;
       limit?: number;
     };
@@ -3855,7 +3857,7 @@ export interface OperationCreateAssetApiV1AssetsPost {
   };
 }
 export interface Input_AssetCreate {
-  criticality?: "low" | "medium" | "high" | "critical";
+  criticality?: Input_Criticality;
   /**
    * New findings are assigned to this user
    */
@@ -3881,7 +3883,7 @@ export interface Input_AssetCreate {
    * Restricts the asset to this team's members; null means everyone can see it
    */
   team_id?: number | null;
-  type?: "repository" | "application" | "service" | "container";
+  type?: Input_AssetType;
 }
 export interface OperationAssetOptionsApiV1AssetsOptionsGet {
   parameters: {
@@ -4560,7 +4562,7 @@ export interface OperationUpdatePreferencesApiV1AuthPreferencesPatch {
   };
 }
 export interface Input_NotificationPrefsUpdate {
-  digest_frequency?: ("off" | "daily" | "weekly") | null;
+  digest_frequency?: "off" | "daily" | "weekly" | null;
   notify_on_assignment?: boolean | null;
 }
 export interface OperationRefreshApiV1AuthRefreshPost {
@@ -7091,7 +7093,7 @@ export interface Input_UserCreate {
   email: string;
   full_name?: string;
   password: string;
-  role?: "admin" | "manager" | "analyst" | "viewer";
+  role?: Input_Role;
 }
 export interface OperationDirectoryApiV1UsersDirectoryGet {
   parameters: {
@@ -7468,7 +7470,7 @@ export interface Input_WebhookCreate {
   /**
    * Ignored by scan.completed, gate.failed and test events
    */
-  min_severity?: "critical" | "high" | "medium" | "low" | "info";
+  min_severity?: Input_Severity;
   name: string;
   url: string;
 }
@@ -7548,7 +7550,7 @@ export interface Input_WebhookUpdate {
         | "test"
       )[]
     | null;
-  format?: ("guardiano" | "slack" | "teams") | null;
+  format?: "guardiano" | "slack" | "teams" | null;
   min_severity?: Input_Severity | null;
   name?: string | null;
   rotate_secret?: boolean;
