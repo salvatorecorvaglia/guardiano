@@ -25,7 +25,7 @@ views.forEach((button) => {
   button.onclick = () => {
     const view = button.dataset.view;
     views.forEach((item) => item.setAttribute("aria-pressed", item === button));
-    preview.href = shot.src = "assets/" + view + ".webp";
+    preview.href = shot.src = "../images/" + view + ".png";
     shot.alt = descriptions[view];
   };
 });
