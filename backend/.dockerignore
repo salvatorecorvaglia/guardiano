@@ -1,50 +1,57 @@
-# Keeps local secrets, caches, and test data out of the backend build context.
+# Keeps local secrets, data, and VCS history out of the build context so
+# they can't end up baked into cached/pushed builder-stage layers, and keeps
+# the context small.
 
 .git/
 .github/
-
-# Python bytecode & build artifacts
-__pycache__/
-*.py[cod]
-*.egg-info/
-build/
-dist/
-.eggs/
-.venv/
-venv/
-.uv-cache/
-
-# Test, lint & coverage output
-tests/
-benchmarks/
-ops/
-.pytest_cache/
-.ruff_cache/
-.mypy_cache/
-.hypothesis/
-.nox/
-.tox/
-.coverage
-.coverage.*
-htmlcov/
-coverage.xml
-junit.xml
-check_contracts.py
-check_coverage.py
-
-# Local secrets, config & data
+.agents/
+.codex/
+.aws/
+.kube/
+kubeconfig
+kubeconfig.*
+*.kubeconfig
 .env
 .env.*
 !.env.example
 !.env.*.example
-*.env
-*.db
-*.sqlite
-*.sqlite3
+**/*.env
+
+# Dependencies & build output
+**/node_modules/
+node_modules/
+.pnpm-store/
+.vite/
+*.tsbuildinfo
+/bin/
+/dist/
+/web/dist/
+/web/coverage/
+/web/src/test-fixtures.json
+/web/src/test-fixtures.json.tmp
+/coverage/
+coverage.xml
+*.test
+*.out
+/test-results/
+/playwright-report/
+
+# Desktop artifacts (keep desktop/palette.css: the frontend build copies it)
+desktop/node_modules/
+desktop/dist/
+desktop/resources/
+desktop/test-results/
+desktop/release/
+desktop/runtime/
+desktop/.DS_Store
+
+# Python helpers
+__pycache__/
+*.py[cod]
+.venv/
+
+# Logs
 *.log
-*.dump.enc
-*.dump.enc.json
-*.dump.enc.partial
 
 # IDE / Editor files
 .idea/
@@ -69,18 +76,16 @@ Trashes
 # AI tools & agents
 .openai/
 .chatgpt/
+gpt-config.json
+openai.config.json
 .anthropic/
 .claude/
-.codex/
+claude.config.json
+claude-settings.json
 .gemini/
 .copilot/
 .cursor/
 .windsurf/
 .cline/
-.agents/
 .cagent/
-gpt-config.json
-openai.config.json
-claude.config.json
-claude-settings.json
 CLAUDE.md
