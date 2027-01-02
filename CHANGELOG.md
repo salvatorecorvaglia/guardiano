@@ -9,9 +9,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
-- Update FastAPI to `0.170.8` and regenerate the frontend API types.
+- Update FastAPI to `0.170.9`, regenerate the frontend API types, and update
+  `json-schema-to-typescript` to `18.5.0`.
 - Run frontend lint and formatting checks from the repository root.
 - Update pnpm to `12.31.0` and Biome to `2.6.12`.
+- Configure Dependabot cooldowns, grouped minor and patch updates, and scoped
+  commit messages; ignore PostgreSQL major updates and remove the root directory
+  from Docker checks.
 
 ## [1.4.1] - 2026-12-23
 
